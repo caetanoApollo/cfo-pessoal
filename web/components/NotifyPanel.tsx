@@ -48,7 +48,7 @@ export function NotifyPanel({ d, reload, onClose, onSyncNow }: { d: Dashboard; r
         <h2 id="notify-title">Notificações</h2>
         <p className="support">
           {vaultMode
-            ? "Os avisos saem no sync do GitHub Actions, a cada 3 horas. O MeuPluggy atualiza os bancos uma vez por dia, então os gastos chegam com esse atraso."
+            ? "Os avisos saem no sync do GitHub Actions, a cada hora. O MeuPluggy atualiza os bancos uma vez por dia, então os gastos chegam com esse atraso."
             : "Os avisos saem quando este servidor sincroniza com o banco."}
         </p>
 

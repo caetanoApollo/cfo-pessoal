@@ -380,7 +380,7 @@ function Ready({
             {demo
               ? "Prévia com dados de demonstração gerados pelo próprio app. Todos os números saem dos motores testados, nenhum foi escrito à mão."
               : vault
-                ? "Dados criptografados no GitHub, abertos só neste aparelho. O GitHub Actions busca dados novos a cada 3 horas."
+                ? "Dados criptografados no GitHub, abertos só neste aparelho. O GitHub Actions busca dados novos a cada hora."
                 : snapshot
                 ? `Cópia fixa dos seus dados de ${d.data.today}. Não atualiza sozinha.`
                 : "Dados do seu banco local, sincronizado com o MeuPluggy. A tela se atualiza sozinha quando chegam dados novos."}

@@ -245,7 +245,7 @@ async function apply(job: Mutation): Promise<unknown> {
 
 /** Pede ao GitHub Actions um sync agora e espera o arquivo mudar (até 6 minutos). */
 export async function syncNow(onWait?: () => void): Promise<"updated" | "unchanged"> {
-  if (!token) throw new Error("Para buscar agora, o token precisa de Actions: Read and write. Sem ele, o sync roda sozinho a cada 3 horas.");
+  if (!token) throw new Error("Para buscar agora, o token precisa de Actions: Read and write. Sem ele, o sync roda sozinho a cada hora.");
   const res = await fetch(`${API}/repos/${REPO}/actions/workflows/sync.yml/dispatches`, {
     method: "POST",
     headers: headers({ "content-type": "application/json", accept: "application/vnd.github+json" }),

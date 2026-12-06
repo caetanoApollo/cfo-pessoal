@@ -1,10 +1,10 @@
-# Sincroniza com o MeuPluggy a cada 3 horas e grava o cofre criptografado no branch cfo-data.
+# Sincroniza com o MeuPluggy a cada hora e grava o cofre criptografado no branch cfo-data.
 # O repositório é público: este log também. O script só imprime contagens.
 name: Sync
 
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:

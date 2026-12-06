@@ -7,7 +7,7 @@ custo. Como funciona:
 |---|---|---|
 | App (HTML e JS) | GitHub Pages | publicado pelo workflow Pages a cada push no `main` |
 | Seus dados | arquivo `cfo.enc` no branch `cfo-data` | banco inteiro criptografado (AES-256-GCM, chave derivada da frase-senha com PBKDF2, 600 mil iterações) |
-| Sync | workflow Sync, a cada 3 horas | abre o cofre com a frase-senha (secret), lê o MeuPluggy, grava de volta |
+| Sync | workflow Sync, a cada hora | abre o cofre com a frase-senha (secret), lê o MeuPluggy, grava de volta |
 | Edições | o próprio navegador | roda o banco na página (PGlite), aplica a edição e grava no repositório com o seu token |
 
 O GitHub Pages é sempre público. Qualquer pessoa pode baixar o `cfo.enc`, mas sem a frase-senha ele

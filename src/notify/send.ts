@@ -64,7 +64,7 @@ export async function sendPushes(db: Db, opts: { subject: string; now?: Date; se
     await setSetting(db, SETTING_PUSH_SUBS, subs.filter((s) => !dead.has(s.endpoint)));
     r.removed = dead.size;
   }
-  // O estado avança mesmo se um envio falhou: melhor perder um aviso que repetir a cada 3 horas.
+  // O estado avança mesmo se um envio falhou: melhor perder um aviso que repetir a cada sync.
   await setSetting(db, SETTING_PUSH_STATE, state);
   return r;
 }

@@ -65,7 +65,7 @@ export function VaultPanel({ onClose, onImported }: { onClose: () => void; onImp
       <div className="card vault-panel" role="dialog" aria-modal="true" aria-labelledby="vault-title" onClick={(e) => e.stopPropagation()}>
         <h2 id="vault-title">Cofre</h2>
         <p className="support">
-          Dados de {vaultRepo}, gravados pela última vez em {at ? new Date(at).toLocaleString("pt-BR") : "data desconhecida"}. O GitHub Actions busca dados novos a cada 3 horas.
+          Dados de {vaultRepo}, gravados pela última vez em {at ? new Date(at).toLocaleString("pt-BR") : "data desconhecida"}. O GitHub Actions busca dados novos a cada hora.
         </p>
 
         <h3>Token do GitHub</h3>
