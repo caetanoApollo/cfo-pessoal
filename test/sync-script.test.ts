@@ -5,6 +5,9 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const script = resolve("deploy/pages/sync.sh");
+// Identidade fixa: no CI não há user.name configurado.
+const ID = { GIT_AUTHOR_NAME: "teste", GIT_AUTHOR_EMAIL: "teste@exemplo.com", GIT_COMMITTER_NAME: "teste", GIT_COMMITTER_EMAIL: "teste@exemplo.com" };
+process.env = { ...process.env, ...ID };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 /** Repositório "público" com o script, um remoto bare e um falso sync que acrescenta uma linha. */
