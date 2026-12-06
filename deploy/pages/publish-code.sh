@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Envia o código do commit atual para o main de um repositório público, num commit novo sem
-# histórico. Só arquivos versionados vão (nada de .env, data/ ou decisoes.json).
+# histórico privado. Só arquivos versionados vão (nada de .env, data/ ou decisoes.json).
 # Uso: bash deploy/pages/publish-code.sh URL_DO_REPOSITORIO_PUBLICO
 set -euo pipefail
 URL="${1:?Uso: bash deploy/pages/publish-code.sh URL_DO_REPOSITORIO_PUBLICO}"
@@ -16,6 +16,10 @@ if [ -n "$found" ]; then
 fi
 
 tree=$(git rev-parse "HEAD^{tree}")
-commit=$(git commit-tree "$tree" -m "CFO pessoal ($(git rev-parse --short HEAD))")
-git push "$URL" "$commit:refs/heads/main" ${FORCE:+--force}
+# O commit novo vai em cima do main público (se já existir): o histórico público só tem versões
+# publicadas, nunca os commits do repositório privado, e o push não precisa de força.
+parent=""
+if git fetch --quiet --depth=1 "$URL" main 2>/dev/null; then parent="-p $(git rev-parse FETCH_HEAD)"; fi
+commit=$(git commit-tree "$tree" $parent -m "CFO pessoal ($(git rev-parse --short HEAD))")
+git push "$URL" "$commit:refs/heads/main"
 echo "Código publicado. O workflow Pages publica o app em alguns minutos."
