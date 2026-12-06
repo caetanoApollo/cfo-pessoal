@@ -1069,3 +1069,4 @@ html, body { overscroll-behavior-y: none; }
 .lock-row input { flex: 1; min-width: 160px; }
 .lock-row select { font: inherit; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: inherit; }
 .vault-panel > * { flex-shrink: 0; }
+@media (max-width: 639px) { .cols.many .col:not(.on):not(.top) .col-val { display: none; } }

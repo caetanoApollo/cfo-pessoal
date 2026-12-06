@@ -109,8 +109,10 @@ export function Columns({
   const { hidden } = usePrivacy();
   const max = Math.max(1, ...items.map((i) => n(i.value))) * 1.12;
   const avgPct = avg !== undefined && avg > 0n ? (n(avg) / max) * 100 : null;
+  // Muitas colunas no celular: os valores de todas se encostam. Lá ficam só o do mês escolhido e o maior.
+  const top = items.reduce<Column | null>((m, c) => (!m || c.value > m.value ? c : m), null);
   const chart = (
-    <div className="cols" style={{ ["--h" as string]: `${height}px` }}>
+    <div className={items.length > 7 ? "cols many" : "cols"} style={{ ["--h" as string]: `${height}px` }}>
       {avgPct !== null && <span className="cols-avg" style={{ bottom: `calc(var(--label-h) + ${avgPct / 100} * var(--h))` }} />}
       {items.map((c, i) => {
         const pct = Math.max(c.value > 0n ? 2 : 0, (n(c.value) / max) * 100);
@@ -126,11 +128,11 @@ export function Columns({
         );
         const title = hidden ? c.label : (c.title ?? `${c.label}: ${compact(c.value)}`);
         return onPick ? (
-          <button key={c.key} className={c.on ? "col on" : "col"} aria-pressed={!!c.on} onClick={() => onPick(c.key)} title={title}>
+          <button key={c.key} className={`col${c.on ? " on" : ""}${c === top ? " top" : ""}`} aria-pressed={!!c.on} onClick={() => onPick(c.key)} title={title}>
             {body}
           </button>
         ) : (
-          <div key={c.key} className={c.on ? "col on" : "col"} title={title}>
+          <div key={c.key} className={`col${c.on ? " on" : ""}${c === top ? " top" : ""}`} title={title}>
             {body}
           </div>
         );
