@@ -10,6 +10,7 @@ import { addDays, toLocalDate, type ISODate } from "../domain/dates.js";
 import type { Account, CardBill, Tx } from "../domain/types.js";
 import type { Db } from "../db/db.js";
 import * as repo from "../db/repo.js";
+import { supersededConnections } from "../data/supersede.js";
 import { reconcile } from "../ledger/reconcile.js";
 import { saveItemInvestments } from "../ledger/investmentsStore.js";
 import type { Investment } from "../engines/investments.js";
@@ -253,6 +254,18 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
         await repo.upsertSnapshot(db, invId, today, f.invBalance);
       }
       if (f.investments) await saveItemInvestments(db, f.item.id, f.investments, today);
+    }
+
+    // Banco reconectado: a conta de investimentos do item antigo ficaria somando o saldo velho.
+    // Também sai na hora a conexão que não está mais na lista de itens, de um banco lido agora.
+    const conns = await repo.loadConnections(db);
+    const readNow = new Set(conns.filter((c) => fetched.some((f) => f.item.id === c.id)).map((c) => c.institutionName));
+    const retired = conns.filter((c) => !o.itemIds.includes(c.id) && readNow.has(c.institutionName)).map((c) => c.id);
+    const old = new Set([...supersededConnections(conns), ...retired]);
+    if (old.size) {
+      await repo.dropSupersededInvestmentAccounts(db, [...old]);
+      // Contas lidas pelo item novo já passaram para ele (upsertAccount); a conexão vazia sai.
+      await repo.dropEmptyConnections(db, retired);
     }
 
     const knownBills = new Map((await repo.loadBills(db)).map((b) => [b.id, b]));

@@ -9,6 +9,9 @@ import type { FixedIncome, OneOffIncome } from "../engines/fixedIncome.js";
 import type { Cents } from "../domain/money.js";
 import { toLocalDate, type ISODate } from "../domain/dates.js";
 import type { Db } from "../db/db.js";
+import { supersededConnections } from "./supersede.js";
+export { supersededConnections };
+import { pushInfo } from "../notify/store.js";
 import * as repo from "../db/repo.js";
 import { analyzeCard } from "../engines/card.js";
 import type { LedgerData } from "../demo/pipeline.js";
@@ -136,20 +139,8 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
       ...f,
       amount: BigInt(f.amount),
     })),
+    push: await pushInfo(db),
     warnings,
   };
 }
 
-/**
- * Conexões que outra da mesma instituição substituiu: a outra foi lida depois e esta não foi lida
- * desde então (mais de 1 dia antes). Duas conexões do mesmo banco lidas juntas continuam valendo.
- */
-export function supersededConnections(cs: { id: string; institutionName: string; lastSyncAt: string | null }[]): Set<string> {
-  const DAY = 86_400_000;
-  const newest = new Map<string, number>();
-  for (const c of cs) {
-    const t = c.lastSyncAt ? Date.parse(c.lastSyncAt) : 0;
-    newest.set(c.institutionName, Math.max(newest.get(c.institutionName) ?? 0, t));
-  }
-  return new Set(cs.filter((c) => (newest.get(c.institutionName) ?? 0) - (c.lastSyncAt ? Date.parse(c.lastSyncAt) : 0) > DAY).map((c) => c.id));
-}

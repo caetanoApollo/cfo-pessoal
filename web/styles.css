@@ -978,3 +978,60 @@ select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0
 .file-pick { position: relative; display: inline-flex; align-items: center; cursor: pointer; align-self: flex-start; }
 .file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .vault-panel code { font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+
+/* ---------- Celular: barra de baixo com 5 itens e painel Mais ---------- */
+.nav-more { display: none; }
+@media (max-width: 639px) {
+  .desk-tool { display: none; }
+  .nav a, .nav-more { font-size: 11px; letter-spacing: 0; min-height: 56px; }
+  .nav-more {
+    display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 0;
+    border: 0; background: none; color: var(--muted); border-radius: 24px; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
+  }
+  .nav-more svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+  .nav-more[aria-current="page"], .nav-more[aria-expanded="true"] { color: var(--accent-ink); }
+  .nav-more[aria-current="page"] { background: var(--glass-strong); }
+  .nav-more span { white-space: nowrap; }
+}
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.35);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: fade 0.18s ease both;
+}
+.sheet {
+  position: absolute; left: 10px; right: 10px; bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  background: light-dark(rgb(248 248 251), rgb(24 24 32)); border: 1px solid var(--glass-line); border-radius: 26px;
+  padding: 8px 8px 10px; box-shadow: 0 24px 60px -18px rgb(0 0 0 / 0.6); animation: sheet-up 0.22s var(--ease) both;
+}
+.sheet-grip { display: block; width: 36px; height: 4px; border-radius: 4px; background: var(--line); margin: 2px auto 6px; }
+.sheet-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sheet-list + .sheet-list { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+.sheet-item {
+  width: 100%; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 12px; border: 0; border-radius: 16px;
+  background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer;
+}
+.sheet-item:active { background: var(--surface-2); }
+.sheet-item[aria-current="page"] { background: var(--glass-strong); color: var(--accent-ink); }
+.sheet-ico { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--surface-2); }
+.sheet-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.sheet-text { display: flex; flex-direction: column; line-height: 1.25; }
+.sheet-text b { font-weight: 600; font-size: 15.5px; }
+.sheet-text small { font-size: 12.5px; color: var(--muted); }
+.tools-list .sheet-item { min-height: 48px; }
+.tools-list .sheet-ico { width: 32px; height: 32px; background: none; }
+@keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sheet, .sheet-backdrop { animation: none; } }
+
+/* ---------- Notificações ---------- */
+.notify-device { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s3) 0; }
+.notify-device .support { margin: 0; }
+.notify-prefs, .notify-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.notify-prefs li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.notify-prefs li:last-child { border-bottom: 0; }
+.notify-prefs .check { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.notify-prefs .check input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.notify-prefs .check span { display: flex; flex-direction: column; gap: 2px; }
+.notify-prefs small, .notify-devices small { color: var(--muted); font-size: 12.5px; display: block; }
+.notify-devices li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.notify-devices li:last-child { border-bottom: 0; }
+.notify-panel h3 { margin-top: var(--s4); }

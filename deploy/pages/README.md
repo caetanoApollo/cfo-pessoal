@@ -99,6 +99,22 @@ então proteja o `main`: Settings, Rules, Rulesets, New branch ruleset, Target: 
 marque "Restrict deletions", "Block force pushes" e "Require a pull request before merging". Assim o
 token só consegue gravar no `cfo-data`, e mudança de código passa por pull request.
 
+## 8. Notificações no celular
+
+1. No iPhone (iOS 16.4 ou mais novo), abra o app no Safari, Compartilhar, Adicionar à Tela de Início, e
+   abra o CFO pelo ícone. Fora do app instalado o iPhone não entrega notificação de site.
+2. Com o token do passo 7 salvo: Mais, Notificações, Ativar neste aparelho, e permita.
+3. "Enviar teste agora" pede um sync; em 1 a 3 minutos chega "Notificações ligadas".
+
+Quem envia é o próprio sync do Actions, depois de gravar os dados: gastos novos, o resumo da manhã
+(no primeiro sync depois das 8h) e alertas (conta de R$ 50 ou mais vencendo em até 2 dias, limite
+estourado, saldo abaixo da reserva). O texto vai criptografado para o aparelho; o serviço de push da
+Apple só vê o tamanho. A chave que assina os envios é gerada no primeiro uso e fica dentro do cofre,
+então não há secret novo para criar. O log público do Actions mostra só quantos avisos saíram.
+
+O GitHub atrasa crons agendados quando está ocupado, às vezes em mais de uma hora, e o MeuPluggy lê os
+bancos uma vez por dia: os avisos de gasto chegam com esse atraso.
+
 ## Como as gravações não se atropelam
 
 O branch `cfo-data` guarda um único commit com o `cfo.enc`. O navegador só grava se o arquivo ainda

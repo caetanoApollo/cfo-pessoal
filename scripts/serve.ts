@@ -19,6 +19,7 @@ import { toWire } from "../src/data/wire.js";
 import { PluggyClient } from "../src/ingest/pluggy.js";
 import { runSync } from "../src/ingest/job.js";
 import { resolveCnpjNames } from "../src/ingest/cnpj.js";
+import { pushSubject, sendPushes } from "../src/notify/send.js";
 import { addItemId, isItemId, knownItemIds, removeItemId } from "../src/ingest/items.js";
 import { recordSyncRun } from "../src/db/repo.js";
 import { MUTATION_REASON, mutationFor } from "../src/server/mutations.js";
@@ -85,6 +86,8 @@ const scheduler = createSyncScheduler(async () => {
       const n = await resolveCnpjNames(db).catch(() => null);
       if (n?.looked) log(`nomes fantasia: ${n.looked} CNPJs consultados, ${n.found} com nome${n.pending ? `, ${n.pending} para o próximo sync` : ""}`);
     }
+    const pushed = await sendPushes(db, { subject: pushSubject() }).catch((e: Error) => (log(`notificações: ${e.message}`), null));
+    if (pushed?.notes) log(`notificações: ${pushed.notes} aviso(s) para ${pushed.devices} aparelho(s)`);
     const ok = r.items.every((i) => i.ok);
     await recordSyncRun(db, startedAt, ok, r).catch(() => undefined);
     // Primeiro aviso sem o id do item na frente, para a tela mostrar o motivo.

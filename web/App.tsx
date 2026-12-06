@@ -17,19 +17,23 @@ import { humanize, needsAction } from "./text";
 import { THEME_LABEL, useTheme } from "./theme";
 import { autoUnlock, isOpen, ledger as vaultLedger, syncNow as vaultSync, vaultMode } from "./vault";
 import { Unlock, VaultPanel } from "./components/VaultUI";
+import { NotifyPanel } from "./components/NotifyPanel";
 
+const BELL_ICON = "M6 16.5 V11 A6 6 0 0 1 18 11 V16.5 L19.5 18 H4.5 Z M10 20.5 A2 2 0 0 0 14 20.5";
+const MORE_ICON = "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01";
 const AI_ICON = "M12 3.5 L13.6 8.4 L18.5 10 L13.6 11.6 L12 16.5 L10.4 11.6 L5.5 10 L10.4 8.4 Z M18.5 15 L19.2 17 L21 17.6 L19.2 18.3 L18.5 20.2 L17.8 18.3 L16 17.6 L17.8 17 Z";
 
 export type Route = "inicio" | "transacoes" | "analise" | "planejar" | "investimentos" | "patrimonio" | "assistente";
 /** phone: false tira o item da barra de baixo no celular (o assistente vira botão no topo). */
-const ROUTES: { id: Route; label: string; short?: string; icon: string; phone?: false }[] = [
+/** phone: false = no celular fica no painel Mais, não na barra de baixo. */
+const ROUTES: { id: Route; label: string; short?: string; icon: string; phone?: false; hint?: string }[] = [
   { id: "inicio", label: "Início", icon: "M4 10.5 L12 4 L20 10.5 V20 H14.5 V14.5 H9.5 V20 H4 Z" },
   { id: "transacoes", label: "Transações", icon: "M9 7 H20 M9 12 H20 M9 17 H20 M4.5 7 H5 M4.5 12 H5 M4.5 17 H5" },
   { id: "analise", label: "Análise", icon: "M12 3.5 A8.5 8.5 0 1 0 20.5 12 H12 Z M15 3.8 A8.5 8.5 0 0 1 20.2 9 H15 Z" },
   { id: "planejar", label: "Planejar", icon: "M4.5 6 H19.5 V20 H4.5 Z M4.5 10 H19.5 M8.5 3.5 V7.5 M15.5 3.5 V7.5" },
-  { id: "investimentos", label: "Investimentos", short: "Carteira", icon: "M4 20 V13 M9.3 20 V9 M14.7 20 V11.5 M20 20 V5 M3 20 H21" },
-  { id: "patrimonio", label: "Patrimônio", icon: "M4 19 L9.5 13 L13 16 L20 8 M15.5 8 H20 V12.5" },
-  { id: "assistente", label: "Assistente", icon: AI_ICON, phone: false },
+  { id: "investimentos", label: "Investimentos", short: "Carteira", icon: "M4 20 V13 M9.3 20 V9 M14.7 20 V11.5 M20 20 V5 M3 20 H21", phone: false, hint: "Aplicações, classes e vencimentos" },
+  { id: "patrimonio", label: "Patrimônio", icon: "M4 19 L9.5 13 L13 16 L20 8 M15.5 8 H20 V12.5", phone: false, hint: "Evolução e mês a mês" },
+  { id: "assistente", label: "Assistente", icon: AI_ICON, phone: false, hint: "Perguntas sobre seus gastos" },
 ];
 
 function readRoute(): Route {
@@ -158,6 +162,8 @@ function Ready({
   // Edição: com o servidor ou, no GitHub Pages, gravando no repositório.
   const canEdit = isLive || vault;
   const [panel, setPanel] = useState(false);
+  const [more, setMore] = useState(false);
+  const [notify, setNotify] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultNote, setVaultNote] = useState<{ id: number; text: string } | null>(null);
   const vaultRefresh = async () => {
@@ -208,15 +214,12 @@ function Ready({
 
   const tools = (
     <div className="tools">
-      <button className="icon-btn phone-only" onClick={() => go("assistente")} aria-label="Assistente" title="Assistente" aria-pressed={route === "assistente"}>
-        <Icon d={AI_ICON} />
-      </button>
       {vault && (
         <>
           <button className={`icon-btn ${vaultBusy ? "spin" : ""}`} onClick={vaultRefresh} disabled={vaultBusy} aria-label="Buscar dados novos agora" title="Buscar dados novos agora">
             <Icon d="M19.5 12 A7.5 7.5 0 1 1 17.3 6.7 M19.5 4 V8.5 H15" />
           </button>
-          <button className="icon-btn" onClick={() => setPanel(true)} aria-label="Cofre" title="Cofre: token e trancar">
+          <button className="icon-btn desk-tool" onClick={() => setPanel(true)} aria-label="Cofre" title="Cofre: token e trancar">
             <Icon d="M7 11 V8 A5 5 0 0 1 17 8 V11 M5.5 11 H18.5 V20.5 H5.5 Z M12 14.5 V17" />
           </button>
         </>
@@ -247,7 +250,12 @@ function Ready({
           }
         />
       </button>
-      <button className="icon-btn" onClick={cycle} aria-label={`${THEME_LABEL[theme]}. Trocar`} title={`${THEME_LABEL[theme]}. Clique para trocar`}>
+      {!demo && !snapshot && (
+        <button className="icon-btn desk-tool" onClick={() => setNotify(true)} aria-label="Notificações" title="Notificações no celular">
+          <Icon d={BELL_ICON} />
+        </button>
+      )}
+      <button className="icon-btn desk-tool" onClick={cycle} aria-label={`${THEME_LABEL[theme]}. Trocar`} title={`${THEME_LABEL[theme]}. Clique para trocar`}>
         <Icon d={THEME_ICON[theme]} />
       </button>
     </div>
@@ -294,6 +302,17 @@ function Ready({
               <span className="lbl-short">{r.short ?? r.label}</span>
             </a>
           ))}
+          <button
+            type="button"
+            className="nav-more phone-only"
+            aria-haspopup="dialog"
+            aria-expanded={more}
+            aria-current={ROUTES.some((r) => r.phone === false && r.id === route) ? "page" : undefined}
+            onClick={() => setMore((m) => !m)}
+          >
+            <Icon d={MORE_ICON} />
+            <span>{ROUTES.find((r) => r.phone === false && r.id === route)?.short ?? ROUTES.find((r) => r.phone === false && r.id === route)?.label ?? "Mais"}</span>
+          </button>
         </nav>
         <div className="rail-foot">
           <p className="sync">{syncText}</p>
@@ -381,6 +400,20 @@ function Ready({
           </button>
         )}
       </div>
+      {more && (
+        <MoreSheet
+          route={route}
+          onGo={(r) => (setMore(false), go(r))}
+          onClose={() => setMore(false)}
+          hidden={hidden}
+          onToggleHidden={toggle}
+          themeLabel={THEME_LABEL[theme]}
+          onTheme={cycle}
+          onVault={vault ? () => (setMore(false), setPanel(true)) : undefined}
+          onNotify={!demo && !snapshot ? () => (setMore(false), setNotify(true)) : undefined}
+        />
+      )}
+      {notify && <NotifyPanel d={d} reload={reload} onClose={() => setNotify(false)} onSyncNow={vault ? () => (setNotify(false), void vaultRefresh()) : undefined} />}
       {panel && <VaultPanel onClose={() => setPanel(false)} onImported={reload} />}
     </div>
   );
@@ -408,6 +441,96 @@ function Skeleton() {
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Painel do botão Mais, no celular: as seções que não cabem na barra e os ajustes. */
+function MoreSheet(p: {
+  route: Route;
+  onGo: (r: Route) => void;
+  onClose: () => void;
+  hidden: boolean;
+  onToggleHidden: () => void;
+  themeLabel: string;
+  onTheme: () => void;
+  onVault?: () => void;
+  onNotify?: () => void;
+}) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [p]);
+  return (
+    <div className="sheet-backdrop" onClick={p.onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Mais" onClick={(e) => e.stopPropagation()}>
+        <span className="sheet-grip" aria-hidden="true" />
+        <ul className="sheet-list">
+          {ROUTES.filter((r) => r.phone === false).map((r) => (
+            <li key={r.id}>
+              <button className="sheet-item" aria-current={p.route === r.id ? "page" : undefined} onClick={() => p.onGo(r.id)}>
+                <span className="sheet-ico">
+                  <Icon d={r.icon} />
+                </span>
+                <span className="sheet-text">
+                  <b>{r.label}</b>
+                  <small>{r.hint}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <ul className="sheet-list tools-list">
+          <li>
+            <button className="sheet-item" onClick={p.onToggleHidden}>
+              <span className="sheet-ico">
+                <Icon d="M2.5 12 C5 7 8.5 5 12 5 C15.5 5 19 7 21.5 12 C19 17 15.5 19 12 19 C8.5 19 5 17 2.5 12 Z M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9" />
+              </span>
+              <span className="sheet-text">
+                <b>{p.hidden ? "Mostrar valores" : "Ocultar valores"}</b>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button className="sheet-item" onClick={p.onTheme}>
+              <span className="sheet-ico">
+                <Icon d={THEME_ICON.system} />
+              </span>
+              <span className="sheet-text">
+                <b>Tema</b>
+                <small>{p.themeLabel}</small>
+              </span>
+            </button>
+          </li>
+          {p.onNotify && (
+            <li>
+              <button className="sheet-item" onClick={p.onNotify}>
+                <span className="sheet-ico">
+                  <Icon d={BELL_ICON} />
+                </span>
+                <span className="sheet-text">
+                  <b>Notificações</b>
+                  <small>Gastos novos, resumo da manhã, alertas</small>
+                </span>
+              </button>
+            </li>
+          )}
+          {p.onVault && (
+            <li>
+              <button className="sheet-item" onClick={p.onVault}>
+                <span className="sheet-ico">
+                  <Icon d="M7 11 V8 A5 5 0 0 1 17 8 V11 M5.5 11 H18.5 V20.5 H5.5 Z M12 14.5 V17" />
+                </span>
+                <span className="sheet-text">
+                  <b>Cofre</b>
+                  <small>Token, backup, trancar</small>
+                </span>
+              </button>
+            </li>
+          )}
+        </ul>
       </div>
     </div>
   );

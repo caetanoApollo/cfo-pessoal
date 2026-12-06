@@ -20,6 +20,7 @@ import { PluggyClient } from "../src/ingest/pluggy.js";
 import { runSync } from "../src/ingest/job.js";
 import { resolveCnpjNames } from "../src/ingest/cnpj.js";
 import { knownItemIds } from "../src/ingest/items.js";
+import { pushSubject, sendPushes } from "../src/notify/send.js";
 import { deriveKey, dumpDb, restoreDb, saltOf, seal, unseal, type VaultKey } from "../src/vault/vault.js";
 
 const [cmd, file] = process.argv.slice(2);
@@ -92,6 +93,15 @@ if (cmd === "sync") {
   if (process.env.CNPJ_LOOKUP !== "0") {
     const n = await resolveCnpjNames(db);
     if (n.looked) console.log(`Nomes fantasia consultados: ${n.looked}.`);
+  }
+  if (process.env.PUSH !== "0") {
+    try {
+      const p = await sendPushes(db, { subject: pushSubject() });
+      if (p.devices) console.log(`Notificações: ${p.notes} aviso(s), ${p.delivered} entregue(s) ao serviço de push, ${p.removed} aparelho(s) removido(s), ${p.failed} falha(s).`);
+    } catch (e) {
+      // Aviso que falhou não pode impedir de gravar o cofre. Só o tipo do erro: o log é público.
+      console.error(`Notificações não enviadas (${(e as Error).name}).`);
+    }
   }
   await save(db, key);
   await db.close();

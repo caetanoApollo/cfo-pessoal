@@ -10,6 +10,7 @@ import { reclassify, setCategory, setName, setOneOff } from "../ledger/rebuild.j
 import { setBudget, setGoal, setSplit, setTags } from "../ledger/plansStore.js";
 import { setSetting } from "../db/repo.js";
 import { SETTING_RESERVE } from "../data/load.js";
+import { addSubscription, ensureVapid, removeSubscription, setPrefs, validSubscription, DEFAULT_PUSH_PREFS, type PushPrefs } from "../notify/store.js";
 
 export type Mutation = (db: Db) => Promise<unknown>;
 
@@ -24,6 +25,10 @@ export const MUTATION_REASON: Record<string, string> = {
   "/api/goals": "goals",
   "/api/transactions/one-off": "gasto pontual",
   "/api/settings/reserve": "reserva",
+  "/api/notify/key": "notificações",
+  "/api/notify/subscribe": "notificações",
+  "/api/notify/unsubscribe": "notificações",
+  "/api/notify/prefs": "notificações",
 };
 
 const ERR: Record<string, string> = {
@@ -32,6 +37,9 @@ const ERR: Record<string, string> = {
   "/api/transactions/name": "Informe txId e name (ou null).",
   "/api/transactions/one-off": "Informe txId e oneOff (true ou false).",
   "/api/settings/reserve": "Informe amount em centavos, como texto de dígitos.",
+  "/api/notify/subscribe": "Informe subscription (endpoint https e keys) e label.",
+  "/api/notify/unsubscribe": "Informe endpoint ou id.",
+  "/api/notify/prefs": "Informe gastos, resumo, alertas e valores como true ou false.",
 };
 
 /**
@@ -79,6 +87,19 @@ export function mutationFor(path: string, b: Record<string, unknown>): Mutation 
         return typeof b.amount === "string" && /^\d{1,11}$/.test(b.amount)
           ? async (db) => (await setSetting(db, SETTING_RESERVE, BigInt(b.amount as string).toString()), { reserve: b.amount })
           : null;
+      case "/api/notify/key":
+        return async (db) => ({ publicKey: (await ensureVapid(db)).publicKey });
+      case "/api/notify/subscribe":
+        return validSubscription(b.subscription) && typeof b.label === "string"
+          ? async (db) => (await ensureVapid(db), addSubscription(db, b.subscription as never, b.label as string))
+          : null;
+      case "/api/notify/unsubscribe":
+        return typeof b.endpoint === "string" || typeof b.id === "string" ? (db) => removeSubscription(db, (b.endpoint ?? b.id) as string) : null;
+      case "/api/notify/prefs": {
+        const keys = Object.keys(DEFAULT_PUSH_PREFS) as (keyof PushPrefs)[];
+        const p = Object.fromEntries(keys.filter((k) => typeof b[k] === "boolean").map((k) => [k, b[k]]));
+        return Object.keys(p).length ? (db) => setPrefs(db, p) : null;
+      }
       case "/api/transactions/one-off":
         return typeof b.txId === "string" && typeof b.oneOff === "boolean"
           ? async (db) => ({ oneOff: (await setOneOff(db, b.txId as string, b.oneOff as boolean)).length })

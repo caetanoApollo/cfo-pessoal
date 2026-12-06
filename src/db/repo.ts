@@ -204,3 +204,37 @@ export async function recordSyncRun(db: Db, startedAt: string, ok: boolean, repo
     JSON.stringify(report, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
   ]);
 }
+
+/**
+ * Apaga a conta sintética de investimentos (inv:) das conexões substituídas, com os saldos dela,
+ * quando nada mais aponta para ela. As outras contas da conexão antiga ficam: o item novo continua
+ * lendo as mesmas contas.
+ */
+export async function dropSupersededInvestmentAccounts(db: Db, connectionIds: string[]): Promise<number> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT a.id FROM account a WHERE a.connection_id = ANY($1::text[]) AND a.id LIKE 'inv:%'
+       AND NOT EXISTS (SELECT 1 FROM ledger_transaction t WHERE t.account_id = a.id)
+       AND NOT EXISTS (SELECT 1 FROM card_bill b WHERE b.account_id = a.id)
+       AND NOT EXISTS (SELECT 1 FROM investment_operation o WHERE o.account_id = a.id)
+       AND NOT EXISTS (SELECT 1 FROM goal g WHERE g.account_id = a.id)`,
+    [connectionIds],
+  );
+  for (const { id } of rows) {
+    await db.query("DELETE FROM balance_snapshot WHERE account_id = $1", [id]);
+    await db.query("DELETE FROM account WHERE id = $1", [id]);
+  }
+  return rows.length;
+}
+
+/** Apaga conexões sem contas, e a instituição delas quando fica sem conexão. */
+export async function dropEmptyConnections(db: Db, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const { rows } = await db.query<{ id: string; inst: string }>(
+    "SELECT c.id, c.institution_id AS inst FROM connection c WHERE c.id = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM account a WHERE a.connection_id = c.id)",
+    [ids],
+  );
+  for (const r of rows) {
+    await db.query("DELETE FROM connection WHERE id = $1", [r.id]);
+    await db.query("DELETE FROM institution i WHERE i.id = $1 AND NOT EXISTS (SELECT 1 FROM connection c WHERE c.institution_id = i.id)", [r.inst]);
+  }
+}

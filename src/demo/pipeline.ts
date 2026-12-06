@@ -2,6 +2,7 @@
  * Pipeline completo, do ledger bruto aos números da tela. É o mesmo caminho que o job diário vai
  * seguir com dados reais: reconciliar, medir, detectar recorrências, montar a projeção.
  */
+import type { PushInfo } from "../notify/store.js";
 import { shortAccountName } from "../ledger/describe.js";
 import { guessCategory } from "../ledger/categories.js";
 import { dailyAllowance, variableSpentOn, type DailyAllowance } from "../engines/daily.js";
@@ -62,6 +63,8 @@ export interface LedgerData {
   investmentHistory?: { date: ISODate; total: Cents }[];
   /** Receitas avulsas (npm run config -- avulsa). */
   oneOffIncomes: OneOffIncome[];
+  /** Notificações no celular: chave pública, aparelhos inscritos e preferências. */
+  push?: PushInfo;
   warnings: string[];
 }
 
