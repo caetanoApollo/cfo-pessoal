@@ -109,10 +109,12 @@ export function Columns({
   const { hidden } = usePrivacy();
   const max = Math.max(1, ...items.map((i) => n(i.value))) * 1.12;
   const avgPct = avg !== undefined && avg > 0n ? (n(avg) / max) * 100 : null;
-  // Muitas colunas no celular: os valores de todas se encostam. Lá ficam só o do mês escolhido e o maior.
-  const top = items.reduce<Column | null>((m, c) => (!m || c.value > m.value ? c : m), null);
+  // Muitas colunas no celular: "3,1 mil" não cabe em cada coluna. Lá todas mostram só o número em
+  // mil ("3,1") e a legenda diz a unidade.
+  const many = items.length > 7;
+  const inThousands = (v: Cents) => (Number(v) / 100_000).toLocaleString("pt-BR", { maximumFractionDigits: Number(v) >= 1_000_000 ? 0 : 1 });
   const chart = (
-    <div className={items.length > 7 ? "cols many" : "cols"} style={{ ["--h" as string]: `${height}px` }}>
+    <div className={many ? "cols many" : "cols"} style={{ ["--h" as string]: `${height}px` }}>
       {avgPct !== null && <span className="cols-avg" style={{ bottom: `calc(var(--label-h) + ${avgPct / 100} * var(--h))` }} />}
       {items.map((c, i) => {
         const pct = Math.max(c.value > 0n ? 2 : 0, (n(c.value) / max) * 100);
@@ -120,7 +122,12 @@ export function Columns({
           <>
             <span className="col-plot">
               <span className="col-bar" style={{ height: `${pct}%`, animationDelay: `${i * 25}ms` }}>
-                {(c.on || valueOnAll) && !hidden && c.value > 0n && <span className="col-val">{compact(c.value).replace("R$ ", "")}</span>}
+                {(c.on || valueOnAll) && !hidden && c.value > 0n && (
+                  <span className="col-val">
+                    <span className="v-full">{compact(c.value).replace("R$ ", "")}</span>
+                    {many && <span className="v-short">{inThousands(c.value)}</span>}
+                  </span>
+                )}
               </span>
             </span>
             <span className="col-label">{c.label}</span>
@@ -128,11 +135,11 @@ export function Columns({
         );
         const title = hidden ? c.label : (c.title ?? `${c.label}: ${compact(c.value)}`);
         return onPick ? (
-          <button key={c.key} className={`col${c.on ? " on" : ""}${c === top ? " top" : ""}`} aria-pressed={!!c.on} onClick={() => onPick(c.key)} title={title}>
+          <button key={c.key} className={c.on ? "col on" : "col"} aria-pressed={!!c.on} onClick={() => onPick(c.key)} title={title}>
             {body}
           </button>
         ) : (
-          <div key={c.key} className={`col${c.on ? " on" : ""}${c === top ? " top" : ""}`} title={title}>
+          <div key={c.key} className={c.on ? "col on" : "col"} title={title}>
             {body}
           </div>
         );
@@ -146,6 +153,7 @@ export function Columns({
       <p className="cols-key">
         <i aria-hidden="true" /> {avgLabel}
         {!hidden && <b>{compact(avg!)}</b>}
+        {many && !hidden && valueOnAll && <span className="v-unit">valores das colunas em mil reais</span>}
       </p>
     </div>
   );
