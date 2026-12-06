@@ -16,7 +16,7 @@ self.addEventListener("push", (e) => {
       ? (n.count > 0 ? self.navigator.setAppBadge(n.count) : self.navigator.clearAppBadge()).catch(() => {})
       : Promise.resolve();
   e.waitUntil(
-    Promise.all([badge, self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: "./icon.svg", badge: "./icon.svg", data: { url: n.url } })]),
+    Promise.all([badge, self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: "./icon-192.png", badge: "./icon-192.png", data: { url: n.url } })]),
   );
 });
 
