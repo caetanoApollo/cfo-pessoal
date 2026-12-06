@@ -1,0 +1,115 @@
+# CFO pessoal no GitHub Pages
+
+O app abre em `https://SEU_USUARIO.github.io/NOME_DO_REPOSITORIO/`, de qualquer aparelho, sem servidor e sem
+custo. Como funciona:
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| App (HTML e JS) | GitHub Pages | publicado pelo workflow Pages a cada push no `main` |
+| Seus dados | arquivo `cfo.enc` no branch `cfo-data` | banco inteiro criptografado (AES-256-GCM, chave derivada da frase-senha com PBKDF2, 600 mil iterações) |
+| Sync | workflow Sync, a cada 3 horas | abre o cofre com a frase-senha (secret), lê o MeuPluggy, grava de volta |
+| Edições | o próprio navegador | roda o banco na página (PGlite), aplica a edição e grava no repositório com o seu token |
+
+O GitHub Pages é sempre público. Qualquer pessoa pode baixar o `cfo.enc`, mas sem a frase-senha ele
+não serve para nada. Por isso a frase-senha precisa ser longa: 5 ou 6 palavras aleatórias (por
+exemplo, sorteadas de um dicionário), nada de nome, data ou frase conhecida. O app exige pelo menos
+20 caracteres. Quem tiver o arquivo pode tentar adivinhar a frase no próprio computador, sem limite
+de tentativas.
+
+O assistente de IA não funciona aqui: o Ollama Cloud não aceita chamadas direto do navegador e o
+Pages não tem servidor para guardar a chave. Ele continua funcionando com `npm run start` no seu
+computador. Conectar um banco novo também fica só no app local.
+
+## 1. Repositório público só com o código
+
+O Pages grátis exige repositório público. O repositório de desenvolvimento não deve virar público:
+o histórico antigo tinha nomes e CPFs de pessoas tiradas de extratos reais nos testes. O caminho é
+um repositório público separado, criado vazio, que recebe o código atual num único commit, sem
+histórico. O repositório privado continua sendo onde o desenvolvimento acontece.
+
+Para mandar uma versão nova do código privado para o público:
+
+```bash
+bash deploy/pages/publish-code.sh git@github.com:SEU_USUARIO/NOME_DO_REPOSITORIO.git
+```
+
+O script recusa enviar se encontrar CPF ou CNPJ fora da lista de exemplos conhecidos.
+
+## 2. Secrets do repositório
+
+Settings, Secrets and variables, Actions, New repository secret:
+
+| Nome | Valor |
+|---|---|
+| `PLUGGY_CLIENT_ID` | o mesmo do seu `.env` |
+| `PLUGGY_CLIENT_SECRET` | o mesmo do seu `.env` |
+| `PLUGGY_ITEM_IDS` | os ids dos itens do MeuPluggy, separados por vírgula |
+| `CFO_PASSPHRASE` | a frase-senha (guarde num gerenciador de senhas; sem ela os dados não abrem) |
+
+Secrets não aparecem nos logs nem para quem vê o repositório.
+
+## 3. Ligar o Pages
+
+Settings, Pages, Build and deployment, Source: GitHub Actions.
+
+## 4. Publicar
+
+O código chega no `main` do repositório público pelo passo 1. Workflows agendados só rodam no
+branch padrão, e o push no `main` publica o app (Actions, Pages).
+
+## 5. Primeiros dados
+
+Escolha um:
+
+- **Levar o que já está no seu computador** (histórico, regras, nomes, metas). Na pasta do projeto:
+
+  ```bash
+  npm run vault -- export cfo.enc      # pede a mesma frase-senha do secret
+  bash deploy/pages/upload.sh cfo.enc
+  rm cfo.enc
+  ```
+
+- **Começar do zero**: Actions, Sync, Run workflow. A primeira execução lê o último ano de todas as
+  contas.
+
+## 6. Abrir
+
+Abra `https://SEU_USUARIO.github.io/NOME_DO_REPOSITORIO/` e digite a frase-senha. "Lembrar neste aparelho"
+guarda a chave derivada (não a frase) num formato que o navegador não deixa copiar. No celular,
+"Adicionar à tela inicial" instala como app.
+
+## 7. Token para salvar edições
+
+Sem token, o app só consulta. Para gravar categoria, nome, metas, limites, divisões e etiquetas:
+
+1. github.com, Settings, Developer settings, Personal access tokens, Fine-grained tokens, Generate.
+2. Repository access: Only select repositories, só o repositório público do app.
+3. Permissions: Contents, Read and write; Actions, Read and write (para o botão de atualizar pedir um
+   sync na hora).
+4. Expiration: o menor prazo que for confortável. Quando vencer, gere outro.
+5. No app, botão do cadeado (Cofre), cole o token.
+
+O token fica no aparelho, criptografado com a chave do cofre. Ele dá escrita no repositório inteiro,
+então proteja o `main`: Settings, Rules, Rulesets, New branch ruleset, Target: default branch,
+marque "Restrict deletions", "Block force pushes" e "Require a pull request before merging". Assim o
+token só consegue gravar no `cfo-data`, e mudança de código passa por pull request.
+
+## Como as gravações não se atropelam
+
+O branch `cfo-data` guarda um único commit com o `cfo.enc`. O navegador só grava se o arquivo ainda
+for o que ele leu; se o sync gravou no meio, ele busca a versão nova, refaz a edição e grava de
+novo. O sync faz o mesmo ao contrário (`--force-with-lease`). O branch não acumula histórico, então
+o repositório não cresce a cada sync.
+
+## Limites do GitHub para conferir
+
+- Workflows agendados podem atrasar alguns minutos em horários de muito uso.
+- Em repositório público, o GitHub desliga os workflows agendados depois de 60 dias sem atividade no
+  repositório. Se o Sync parar, Actions, Sync, "Enable workflow".
+- O log do Actions é público. O script de sync só escreve contagens (quantos lançamentos novos), nunca
+  valores, nomes de bancos ou estabelecimentos.
+
+## Voltar a rodar local
+
+`npm run vault -- import cfo.enc` copia o cofre para o banco local (`data/cfo`). Baixe o arquivo em
+`https://github.com/SEU_USUARIO/NOME_DO_REPOSITORIO/raw/cfo-data/cfo.enc`.

@@ -1,0 +1,112 @@
+/**
+ * Cofre do modo GitHub Pages (ver src/vault/vault.ts e deploy/pages/README.md).
+ *
+ *   npm run vault -- sync   ARQUIVO   abre o cofre (ou cria um novo), sincroniza com a Pluggy e grava
+ *   npm run vault -- export ARQUIVO   copia o banco local (data/cfo) para um cofre novo
+ *   npm run vault -- import ARQUIVO   copia o cofre para o banco local (substitui data/cfo)
+ *
+ * A frase-senha vem de CFO_PASSPHRASE ou é pedida no terminal.
+ *
+ * No GitHub Actions de um repositório público, o log é público: aqui só saem contagens, nunca
+ * valores, nomes de bancos, estabelecimentos ou ids.
+ */
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { loadConfig } from "../src/config.js";
+import { openDb, readSchema, tablesOf, type Db } from "../src/db/db.js";
+import { PluggyClient } from "../src/ingest/pluggy.js";
+import { runSync } from "../src/ingest/job.js";
+import { resolveCnpjNames } from "../src/ingest/cnpj.js";
+import { knownItemIds } from "../src/ingest/items.js";
+import { deriveKey, dumpDb, restoreDb, saltOf, seal, unseal, type VaultKey } from "../src/vault/vault.js";
+
+const [cmd, file] = process.argv.slice(2);
+if (!cmd || !file || !["sync", "export", "import"].includes(cmd)) {
+  console.error("Uso: npm run vault -- sync|export|import ARQUIVO");
+  process.exit(1);
+}
+
+async function passphrase(confirm: boolean): Promise<string> {
+  const env = process.env.CFO_PASSPHRASE;
+  if (env) return env;
+  if (!process.stdin.isTTY) throw new Error("Defina CFO_PASSPHRASE.");
+  const ask = (q: string) =>
+    new Promise<string>((resolve) => {
+      process.stdout.write(q);
+      process.stdin.setRawMode(true);
+      process.stdin.resume();
+      process.stdin.setEncoding("utf8");
+      let s = "";
+      const on = (ch: string) => {
+        if (ch === "\r" || ch === "\n") {
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          process.stdin.off("data", on);
+          process.stdout.write("\n");
+          resolve(s);
+        } else if (ch === "\u0003") process.exit(130);
+        else if (ch === "\u007f") s = s.slice(0, -1);
+        else s += ch;
+      };
+      process.stdin.on("data", on);
+    });
+  const p = await ask("Frase-senha do cofre: ");
+  if (confirm && (await ask("Repita: ")) !== p) throw new Error("As frases não conferem.");
+  return p;
+}
+
+const MIN = 20;
+const tables = tablesOf(await readSchema());
+
+async function openVault(pass: string): Promise<{ db: Db; key: VaultKey; fresh: boolean }> {
+  const db = await openDb(undefined, "");
+  if (!existsSync(file!)) return { db, key: await deriveKey(pass), fresh: true };
+  const bytes = new Uint8Array(await readFile(file!));
+  const key = await deriveKey(pass, saltOf(bytes));
+  await restoreDb(db, tables, await unseal(key, bytes));
+  return { db, key, fresh: false };
+}
+
+async function save(db: Db, key: VaultKey) {
+  await writeFile(file!, await seal(key, await dumpDb(db, tables)));
+}
+
+if (cmd === "sync") {
+  const cfg = loadConfig();
+  if (cfg.missing.length) throw new Error(`Faltam variáveis: ${cfg.missing.join(", ")}.`);
+  const pass = await passphrase(false);
+  if (pass.length < MIN) throw new Error(`A frase-senha precisa de pelo menos ${MIN} caracteres.`);
+  const { db, key, fresh } = await openVault(pass);
+  const itemIds = await knownItemIds(db, cfg.itemIds);
+  if (!itemIds.length) throw new Error("Nenhum item do MeuPluggy: defina PLUGGY_ITEM_IDS nos secrets do repositório.");
+  if (fresh) console.log("Cofre novo: lendo o último ano de todas as contas.");
+  const r = await runSync({ db, client: new PluggyClient(cfg.clientId, cfg.clientSecret), itemIds, includePending: cfg.includePending, full: fresh });
+  const failed = r.items.filter((i) => !i.ok).length;
+  console.log(`Bancos lidos: ${r.items.length - failed} de ${r.items.length}. Lançamentos: ${r.inserted} novos, ${r.updated} atualizados, ${r.markedRemoved} removidos na origem.`);
+  if (process.env.CNPJ_LOOKUP !== "0") {
+    const n = await resolveCnpjNames(db);
+    if (n.looked) console.log(`Nomes fantasia consultados: ${n.looked}.`);
+  }
+  await save(db, key);
+  await db.close();
+  if (failed) {
+    console.error(`${failed} banco(s) não foram lidos. Os dados deles ficam como na última leitura.`);
+    process.exitCode = 2;
+  }
+} else if (cmd === "export") {
+  const pass = await passphrase(true);
+  if (pass.length < MIN) throw new Error(`Use uma frase-senha de pelo menos ${MIN} caracteres (5 palavras aleatórias, por exemplo).`);
+  if (existsSync(file)) throw new Error(`${file} já existe; apague antes para criar um cofre novo.`);
+  const src = await openDb(loadConfig().dataDir, "");
+  await save(src, await deriveKey(pass));
+  await src.close();
+  console.log(`Cofre criado em ${file}.`);
+} else {
+  const pass = await passphrase(false);
+  const { db } = await openVault(pass);
+  const dst = await openDb(loadConfig().dataDir, "");
+  await restoreDb(dst, tables, await dumpDb(db, tables));
+  await dst.close();
+  await db.close();
+  console.log("Banco local substituído pelo conteúdo do cofre.");
+}

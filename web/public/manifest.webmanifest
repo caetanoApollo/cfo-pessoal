@@ -1,0 +1,9 @@
+{
+  "name": "CFO pessoal",
+  "short_name": "CFO",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1240e0",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,81 @@
+/**
+ * Edições feitas pela tela (classe, categoria, nome, divisão, etiquetas, limites, metas, gasto
+ * pontual). Validação dos campos aqui; regras de negócio em ledger/rebuild e ledger/plansStore.
+ *
+ * Usado pelo servidor (scripts/serve.ts) e pelo navegador no modo GitHub Pages, que roda o mesmo
+ * banco em PGlite dentro da página. Sem node:* aqui.
+ */
+import type { Db } from "../db/core.js";
+import { reclassify, setCategory, setName, setOneOff } from "../ledger/rebuild.js";
+import { setBudget, setGoal, setSplit, setTags } from "../ledger/plansStore.js";
+
+export type Mutation = (db: Db) => Promise<unknown>;
+
+/** Nome curto da edição para o aviso de "dados mudaram". */
+export const MUTATION_REASON: Record<string, string> = {
+  "/api/transactions/kind": "reclassificação",
+  "/api/transactions/category": "categoria",
+  "/api/transactions/name": "nome",
+  "/api/transactions/split": "split",
+  "/api/transactions/tags": "tags",
+  "/api/budgets": "budgets",
+  "/api/goals": "goals",
+  "/api/transactions/one-off": "gasto pontual",
+};
+
+const ERR: Record<string, string> = {
+  "/api/transactions/kind": "Informe txId, kind (ou null) e scope (one ou same).",
+  "/api/transactions/category": "Informe txId, category (ou null) e scope (one ou same).",
+  "/api/transactions/name": "Informe txId e name (ou null).",
+  "/api/transactions/one-off": "Informe txId e oneOff (true ou false).",
+};
+
+/**
+ * A edição pronta para rodar, ou uma mensagem de erro de validação. null quando o caminho não é
+ * uma edição conhecida.
+ */
+export function mutationFor(path: string, b: Record<string, unknown>): Mutation | { error: string } | null {
+  if (!(path in MUTATION_REASON)) return null;
+  const scope1 = b.scope === "one" || b.scope === "same";
+  const job: Mutation | null = (() => {
+    switch (path) {
+      case "/api/transactions/kind":
+        return typeof b.txId === "string" && (b.kind === null || typeof b.kind === "string") && scope1
+          ? (db) => reclassify(db, { txId: b.txId as string, kind: b.kind as never, scope: b.scope as "one" | "same" })
+          : null;
+      case "/api/transactions/category":
+        return typeof b.txId === "string" && (b.category === null || typeof b.category === "string") && scope1
+          ? (db) => setCategory(db, { txId: b.txId as string, category: b.category as string | null, scope: b.scope as "one" | "same" })
+          : null;
+      case "/api/transactions/name":
+        return typeof b.txId === "string" && (b.name === null || typeof b.name === "string")
+          ? (db) => setName(db, { txId: b.txId as string, name: b.name as string | null })
+          : null;
+      case "/api/transactions/split":
+        return typeof b.txId === "string" &&
+          (b.parts === null || (Array.isArray(b.parts) && b.parts.every((p) => p && typeof p.category === "string" && typeof p.amount === "string")))
+          ? (db) => setSplit(db, { txId: b.txId as string, parts: b.parts as { category: string; amount: string }[] | null })
+          : null;
+      case "/api/transactions/tags":
+        return typeof b.txId === "string" && Array.isArray(b.tags) && b.tags.every((t) => typeof t === "string") && (b.scope === "one" || b.scope === "place")
+          ? (db) => setTags(db, { txId: b.txId as string, tags: b.tags as string[], scope: b.scope as "one" | "place" })
+          : null;
+      case "/api/budgets":
+        return typeof b.category === "string" && (b.limit === null || typeof b.limit === "string") && typeof b.rollover === "boolean" && typeof b.month === "string"
+          ? (db) => setBudget(db, { category: b.category as string, limit: b.limit as string | null, rollover: b.rollover as boolean, month: b.month as string })
+          : null;
+      case "/api/goals":
+        return typeof b.id === "string" && b.remove === true
+          ? (db) => setGoal(db, { id: b.id as string, remove: true })
+          : typeof b.name === "string" && typeof b.target === "string" && typeof b.saved === "string" && typeof b.due === "string" && (b.id === undefined || typeof b.id === "string")
+            ? (db) => setGoal(db, { id: b.id as string | undefined, name: b.name as string, target: b.target as string, saved: b.saved as string, due: b.due as string })
+            : null;
+      case "/api/transactions/one-off":
+        return typeof b.txId === "string" && typeof b.oneOff === "boolean"
+          ? async (db) => ({ oneOff: (await setOneOff(db, b.txId as string, b.oneOff as boolean)).length })
+          : null;
+    }
+    return null;
+  })();
+  return job ?? { error: ERR[path] ?? "Pedido com campos faltando ou de tipo errado." };
+}

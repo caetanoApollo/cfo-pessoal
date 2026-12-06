@@ -1,0 +1,25 @@
+# Modelo "cfo" para o Ollama rodando na própria VM (perfil ollama do docker-compose).
+#
+# Por que existe: pela API compatível com a OpenAI não dá para escolher o tamanho do contexto, e o
+# padrão do Ollama corta o texto longo que o app manda (instruções, resumo e resultado das
+# consultas). Este arquivo fixa um contexto maior e respostas mais estáveis.
+#
+# Criar (dentro da VM, na pasta do projeto):
+#   docker compose exec ollama ollama pull qwen3:8b
+#   docker compose exec ollama ollama create cfo -f /modelfiles/Modelfile
+# e no .env: AI_BASE_URL=http://ollama:11434/v1, AI_MODEL=cfo, AI_API_KEY vazio.
+#
+# Troque o FROM por outro modelo com suporte a ferramentas (tools) na biblioteca do Ollama, se
+# quiser. Modelos maiores analisam melhor e respondem mais devagar em CPU.
+FROM qwen3:8b
+
+PARAMETER num_ctx 16384
+PARAMETER temperature 0.2
+PARAMETER top_p 0.9
+
+# Vale para quem usa o modelo direto (ollama run cfo). O app manda as próprias instruções, que
+# substituem estas, com os dados e as ferramentas de consulta.
+SYSTEM """Você é um analista financeiro pessoal. Responde em português do Brasil, direto.
+Comece pela conclusão, depois o porquê. Compare sempre com uma referência (média dos meses
+anteriores, renda, meta). Aponte concentração, tendência e pontos fora da curva. Separe fato,
+cálculo e opinião. Nunca invente valores; se faltar dado, diga qual falta. Não use travessões."""

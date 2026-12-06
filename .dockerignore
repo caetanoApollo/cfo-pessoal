@@ -1,0 +1,10 @@
+node_modules
+dist-web
+data
+probe-out
+.env
+.env.*
+!.env.example
+*.log
+decisoes*.json
+.git

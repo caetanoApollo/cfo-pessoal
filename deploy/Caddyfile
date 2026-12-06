@@ -1,0 +1,20 @@
+{$CFO_DOMAIN} {
+	encode zstd gzip
+
+	# Webhook da Pluggy: porta própria do app, só este caminho.
+	handle /webhooks/pluggy {
+		reverse_proxy app:8787
+	}
+
+	handle {
+		# flush imediato: o app usa eventos ao vivo (/api/events) e o assistente responde em streaming.
+		reverse_proxy app:5173 {
+			flush_interval -1
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

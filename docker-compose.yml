@@ -1,0 +1,47 @@
+# Uso na VPS: copie deploy/.env.server.example para .env, preencha e rode `docker compose up -d --build`.
+# Só o Caddy fica exposto (80 e 443, com certificado HTTPS automático). O app não abre porta nenhuma.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CFO_ALLOWED_HOSTS: ${CFO_DOMAIN:?defina CFO_DOMAIN no .env}
+    volumes:
+      - ./data/cfo:/data
+    expose:
+      - "5173"
+      - "8787"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CFO_DOMAIN: ${CFO_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Opcional: LLM rodando na própria VM, sem chave e sem mandar dados para fora. Precisa de memória
+  # (8 GB ou mais; a Ampere A1 grátis da Oracle tem até 24 GB). Passo a passo em deploy/ollama/Modelfile.
+  # Ligue com: docker compose --profile ollama up -d
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    profiles: [ollama]
+    volumes:
+      - ollama:/root/.ollama
+      - ./deploy/ollama:/modelfiles:ro
+    expose:
+      - "11434"
+
+volumes:
+  caddy_data:
+  caddy_config:
+  ollama:
