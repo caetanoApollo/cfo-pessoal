@@ -37,7 +37,7 @@ O script recusa enviar se encontrar CPF ou CNPJ fora da lista de exemplos conhec
 
 ## 2. Secrets do repositório
 
-Settings, Secrets and variables, Actions, New repository secret:
+Settings, Environments, github-pages, Environment secrets, Add secret (o ambiente aparece depois que o Pages é ligado; o workflow Sync roda nele e ele só aceita o branch `main`):
 
 | Nome | Valor |
 |---|---|

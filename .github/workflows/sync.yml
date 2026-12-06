@@ -18,6 +18,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Os secrets ficam no ambiente github-pages, que só aceita o branch main: um branch ou pull
+    # request de outra pessoa não consegue ler a frase-senha nem as chaves da Pluggy.
+    environment: github-pages
     steps:
       - name: Conferir secrets
         env:
@@ -31,7 +34,7 @@ jobs:
             [ -n "${!n}" ] || missing="$missing $n"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Secrets vazios ou ausentes:$missing. Crie em Settings > Secrets and variables > Actions > aba Secrets > Repository secrets (não em Variables nem em Environment secrets)."
+            echo "::error::Secrets vazios ou ausentes:$missing. Crie em Settings > Environments > github-pages > Environment secrets."
             exit 1
           fi
       - uses: actions/checkout@v4
