@@ -21,6 +21,7 @@ import { lockDue, watchLock } from "./lock";
 import { badgeCount } from "../src/notify/plan";
 import { autoUnlock, isOpen, lock as vaultLock, ledger as vaultLedger, refresh as vaultFetch, syncNow as vaultSync, vaultMode } from "./vault";
 import { PullIndicator, usePullToRefresh } from "./pullToRefresh";
+import { applyBuild, newerBuild } from "./update";
 import { Unlock, VaultPanel } from "./components/VaultUI";
 import { NotifyPanel } from "./components/NotifyPanel";
 
@@ -207,6 +208,13 @@ function Ready({
   // Puxar para baixo: no Pages busca a versão mais nova do cofre (o sync do Actions roda a cada hora);
   // com o servidor, pede um sync ao banco.
   const ptr = usePullToRefresh(async () => {
+    // Versão nova publicada: recarrega o app inteiro; os dados vêm junto ao abrir.
+    const build = await newerBuild();
+    if (build) {
+      setVaultNote({ id: Date.now(), text: "Versão nova do app, recarregando." });
+      await applyBuild(build);
+      return new Promise<void>(() => undefined);
+    }
     if (vault) {
       try {
         const changed = await vaultFetch();

@@ -7,3 +7,6 @@ interface ImportMetaEnv {
   /** Branch onde está o workflow de sync (padrão main). */
   readonly VITE_CFO_WORKFLOW_REF?: string;
 }
+
+/** Versão deste build (vite.config.ts). */
+declare const __BUILD_ID__: string;

@@ -10,7 +10,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFile } from "node:fs";
+import { mkdtempSync, readFile, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -211,6 +211,29 @@ async function run(mode: "pub" | "priv", vault: Buffer) {
     await p.waitForSelector("main.screen h1");
   }
   check(/Sicredi|Nubank/.test(await p.locator("main.screen").innerText()), "tela Saúde dos dados lista os bancos");
+
+  // Versão nova publicada com o app aberto: puxar para baixo recarrega o app na mesma tela.
+  if (mode === "pub") {
+    await p.goto(`${site.url}#planejar`);
+    await p.waitForSelector("main.screen h1");
+    writeFileSync(join(dist, "version.json"), JSON.stringify({ build: "versao-nova" }));
+    // O gesto de verdade: toque, arrasto de 200 px para baixo e soltar.
+    await p.evaluate("window.scrollTo(0, 0)");
+    await p.evaluate(`(async () => {
+      const at = (y) => new Touch({ identifier: 1, target: document.body, clientX: 200, clientY: y });
+      const fire = (type, y) =>
+        document.body.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: y === null ? [] : [at(y)], changedTouches: [at(y ?? 400)] }));
+      fire("touchstart", 200);
+      for (let y = 220; y <= 400; y += 20) {
+        fire("touchmove", y);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      fire("touchend", null);
+    })()`);
+    await p.waitForURL(/[?&]v=versao-nova/, { timeout: 15_000 });
+    await p.waitForSelector("main.screen h1");
+    check(/#planejar$/.test(p.url()) && (await p.locator(".unlock-card").count()) === 0, "puxar para baixo carrega a versão nova do app, na mesma tela");
+  }
 
   if (mode === "pub") {
     // Face ID: autenticador virtual com PRF (o Chromium simula a passkey do aparelho).
