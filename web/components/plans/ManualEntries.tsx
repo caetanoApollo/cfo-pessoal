@@ -43,11 +43,13 @@ export function ManualEntries({ d, live, reload }: { d: Dashboard; live: boolean
                   {m.name}
                   <small className="muted">
                     {" "}
-                    {m.side === "asset" ? "bem" : "dívida"} · atualizado em {dayMonth(m.updatedAt)}
+                    {m.side === "asset" ? "bem" : "dívida"} · informado em {dayMonth(m.updatedAt)}
+                    {m.depreciation ? ` · perde ${String(m.depreciation).replace(".", ",")}% ao ano` : ""}
                   </small>
+                  {m.stale && <small className="bad"> Faz mais de 6 meses: confira o valor.</small>}
                 </span>
                 <span className="manual-val">
-                  <M v={m.side === "asset" ? m.value : -m.value} />
+                  <M v={m.side === "asset" ? m.current : -m.current} />
                   {live && (
                     <button className="link" onClick={() => setEditing(m.id)} aria-label={`Editar ${m.name}`}>
                       Editar
@@ -71,10 +73,14 @@ export function ManualEntries({ d, live, reload }: { d: Dashboard; live: boolean
 function ManualForm({ item, reload, onDone }: { item?: ManualItem; reload: () => Promise<void>; onDone: () => void }) {
   const [name, setName] = useState(item?.name ?? "");
   const [side, setSide] = useState<ManualSide>(item?.side ?? "asset");
-  const [value, setValue] = useState(item ? toInput(item.value) : "");
+  // Editar parte do valor de hoje (já com a perda): salvar vira o novo ponto de partida.
+  const [value, setValue] = useState(item ? toInput(item.current) : "");
+  const [dep, setDep] = useState(item?.depreciation ? String(item.depreciation).replace(".", ",") : "");
+  const depNum = dep.trim() === "" ? 0 : Number(dep.replace(",", "."));
+  const depOk = Number.isFinite(depNum) && depNum >= 0 && depNum <= 50;
   const { busy, error, save } = useSave(reload);
   const v = parseBRLInput(value);
-  const valid = name.trim() !== "" && v !== null && v > 0n;
+  const valid = name.trim() !== "" && v !== null && v > 0n && depOk;
 
   return (
     <form
@@ -82,7 +88,7 @@ function ManualForm({ item, reload, onDone }: { item?: ManualItem; reload: () =>
       onSubmit={async (e) => {
         e.preventDefault();
         if (!valid) return;
-        if (await save("./api/manual", { id: item?.id, name: name.trim(), side, value: String(v) })) onDone();
+        if (await save("./api/manual", { id: item?.id, name: name.trim(), side, value: String(v), depreciation: side === "asset" ? depNum : 0 })) onDone();
       }}
     >
       <label>
@@ -104,7 +110,23 @@ function ManualForm({ item, reload, onDone }: { item?: ManualItem; reload: () =>
             <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="30.000" />
           </span>
         </label>
+        {side === "asset" && (
+          <label>
+            <span className="label">Perde por ano (opcional)</span>
+            <span className="money-in">
+              <input inputMode="decimal" value={dep} onChange={(e) => setDep(e.target.value)} placeholder="0" aria-label="Perda por ano em porcentagem" />
+              <span>%</span>
+            </span>
+          </label>
+        )}
       </div>
+      {side === "asset" && (
+        <p className="support">
+          Com uma perda por ano, o valor cai um pouco a cada dia e o patrimônio acompanha. Para carro e moto, a tabela FIPE do modelo dá uma boa referência. A cada 6
+          meses o app pede para conferir.
+        </p>
+      )}
+      {!depOk && <p className="connect-msg">A perda por ano vai de 0 a 50%.</p>}
       {error && <p className="connect-msg">{error}</p>}
       <div className="form-foot">
         {item && (

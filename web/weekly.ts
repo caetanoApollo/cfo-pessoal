@@ -46,7 +46,7 @@ export function summaryText(w: WeeklySummary, hidden: boolean): { title: string;
 async function show(w: WeeklySummary, hidden: boolean) {
   const { title, body } = summaryText(w, hidden);
   const reg = await navigator.serviceWorker.ready;
-  await reg.showNotification(title, { body, icon: "./icon.svg", tag: "cfo-weekly", data: { url: "./#inicio" } });
+  await reg.showNotification(title, { body, icon: "./icon.svg", tag: "cfo-weekly", data: { url: "./#revisao" } });
 }
 
 /** Liga o aviso: pede permissão e mostra o primeiro na hora, para a pessoa ver como fica. */

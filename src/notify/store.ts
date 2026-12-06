@@ -48,6 +48,8 @@ export interface PushState {
   alerts?: string[];
   /** Último mês cujo fechamento foi avisado. */
   closed?: string;
+  /** Segunda-feira da última semana cuja revisão foi avisada. */
+  weekly?: string;
   /** Aparelho recém-inscrito: o próximo sync manda um aviso de teste. */
   test?: boolean;
 }

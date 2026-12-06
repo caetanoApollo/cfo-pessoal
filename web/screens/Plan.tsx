@@ -270,6 +270,7 @@ const pctOf = (r: number) => `${Math.round(Math.abs(r - 1) * 100)}%`;
 function Accuracy({ d }: { d: Dashboard }) {
   const c = d.forecastCheck;
   const seasonal = d.scenarios.realistic.seasonal;
+  const cal = d.scenarios.realistic.calibrated;
   const days = (d.built.input.longHistory ?? d.built.input.variableHistory).length;
   return (
     <p className="note">
@@ -278,6 +279,12 @@ function Accuracy({ d }: { d: Dashboard }) {
           Margem de erro: refazendo a previsão em {c.samples} datas passadas, o gasto real dos {PROJECTION_HORIZON} dias seguintes caiu dentro da faixa em{" "}
           {c.inBand} delas ({Math.round((c.inBand / c.samples) * 100)}%). Em 8 de cada 10, ficou entre {pctOf(c.low)} {c.low < 1 ? "abaixo" : "acima"} e {pctOf(c.high)}{" "}
           {c.high < 1 ? "abaixo" : "acima"} do realista.{" "}
+          {cal !== null && cal !== 1 && (
+            <>
+              Por isso o gasto variável do cenário realista foi corrigido em {pctOf(cal)} para {cal > 1 ? "cima" : "baixo"}; o conservador e o Livre só são
+              corrigidos para cima.{" "}
+            </>
+          )}
         </>
       ) : (
         <>Margem de erro: ainda sem histórico para conferir a previsão no passado. </>

@@ -24,9 +24,29 @@ export interface ManualItem {
   id: string;
   name: string;
   side: ManualSide;
-  /** Sempre positivo; o lado diz se soma ou subtrai. */
+  /** Sempre positivo; o lado diz se soma ou subtrai. Valor informado em updatedAt. */
   value: Cents;
   updatedAt: ISODate;
+  /** Quanto o bem perde por ano, em % (carro, moto, eletrônico). 0 ou ausente: valor fixo. */
+  depreciation?: number;
+  /** Valor de hoje: o informado, descontada a perda desde updatedAt. É o que entra no patrimônio. */
+  current: Cents;
+  /** Informado há STALE_MANUAL_DAYS dias ou mais: hora de conferir. */
+  stale: boolean;
+}
+
+export const SETTING_MANUAL_META = "manual_meta";
+/** Depois disso o app pede para conferir o valor de um bem ou dívida. */
+export const STALE_MANUAL_DAYS = 180;
+/** Teto da perda anual, contra erro de digitação. */
+export const MAX_DEPRECIATION = 50;
+
+/** Valor hoje com perda anual composta, por dia. */
+export function depreciated(value: Cents, rate: number | undefined, from: ISODate, today: ISODate): Cents {
+  if (!rate || rate <= 0) return value;
+  const years = Math.max(0, (Date.parse(today) - Date.parse(from)) / (365.25 * 86_400_000));
+  const f = Math.pow(1 - Math.min(rate, MAX_DEPRECIATION) / 100, years);
+  return (value * BigInt(Math.round(f * 1_000_000))) / 1_000_000n;
 }
 
 export const SETTING_RECEIVABLES = "receivables";
@@ -73,26 +93,39 @@ const isCents = (s: string) => /^\d{1,11}$/.test(s);
 
 /* ------------------------------ Lançamentos manuais ------------------------------ */
 
-export async function loadManual(db: Db): Promise<ManualItem[]> {
+export async function loadManual(db: Db, today: ISODate): Promise<ManualItem[]> {
+  const meta = (await repo.getSetting<Record<string, { depreciation?: number }>>(db, SETTING_MANUAL_META)) ?? {};
   const { rows } = await db.query<{ id: string; name: string; side: ManualSide; value_cents: string | number | bigint; updated_at: string | Date }>(
     "SELECT id, name, side, value_cents, updated_at FROM manual_entry ORDER BY side, value_cents DESC, name",
   );
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    side: r.side,
-    value: BigInt(r.value_cents),
-    updatedAt: (r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at)).slice(0, 10) as ISODate,
-  }));
+  return rows.map((r) => {
+    const value = BigInt(r.value_cents);
+    const updatedAt = (r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at)).slice(0, 10) as ISODate;
+    const depreciation = r.side === "asset" ? meta[r.id]?.depreciation : undefined;
+    return {
+      id: r.id,
+      name: r.name,
+      side: r.side,
+      value,
+      updatedAt,
+      ...(depreciation ? { depreciation } : {}),
+      current: depreciated(value, depreciation, updatedAt, today),
+      stale: Date.parse(today) - Date.parse(updatedAt) >= STALE_MANUAL_DAYS * 86_400_000,
+    };
+  });
 }
 
 export async function setManual(
   db: Db,
-  req: { id?: string; name: string; side: string; value: string } | { id: string; remove: true },
+  req: { id?: string; name: string; side: string; value: string; depreciation?: number } | { id: string; remove: true },
 ): Promise<{ manual: number }> {
+  const meta = { ...((await repo.getSetting<Record<string, { depreciation?: number }>>(db, SETTING_MANUAL_META)) ?? {}) };
   if ("remove" in req) {
     await db.query("DELETE FROM manual_entry WHERE id = $1", [req.id]);
+    delete meta[req.id];
   } else {
+    const dep = req.depreciation ?? 0;
+    if (typeof dep !== "number" || !Number.isFinite(dep) || dep < 0 || dep > MAX_DEPRECIATION) throw bad(`Perda por ano entre 0 e ${MAX_DEPRECIATION}%.`);
     const name = cleanName(req.name, 40);
     if (!name) throw bad("Dê um nome ao lançamento.");
     if (req.side !== "asset" && req.side !== "liability") throw bad("Diga se é bem ou dívida.");
@@ -103,14 +136,17 @@ export async function setManual(
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, side = EXCLUDED.side, value_cents = EXCLUDED.value_cents, updated_at = now()`,
       [id, name, req.side, req.value],
     );
+    if (dep > 0 && req.side === "asset") meta[id] = { depreciation: Math.round(dep * 10) / 10 };
+    else delete meta[id];
   }
+  await repo.setSetting(db, SETTING_MANUAL_META, meta);
   const { rows } = await db.query<{ n: string | number }>("SELECT count(*) AS n FROM manual_entry");
   return { manual: Number(rows[0]?.n ?? 0) };
 }
 
 export function manualTotals(items: ManualItem[]) {
-  const assets = items.filter((m) => m.side === "asset").reduce((s, m) => s + m.value, 0n);
-  const liabilities = items.filter((m) => m.side === "liability").reduce((s, m) => s + m.value, 0n);
+  const assets = items.filter((m) => m.side === "asset").reduce((s, m) => s + m.current, 0n);
+  const liabilities = items.filter((m) => m.side === "liability").reduce((s, m) => s + m.current, 0n);
   return { assets, liabilities, net: assets - liabilities };
 }
 

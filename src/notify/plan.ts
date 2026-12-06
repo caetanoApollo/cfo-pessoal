@@ -12,6 +12,7 @@ import { displayName } from "../ledger/names.js";
 import type { PushPrefs, PushState } from "./store.js";
 import { connectionProblem, consentDays, hoursSince } from "../data/health.js";
 import { lastClosedMonth } from "../engines/monthClose.js";
+import { weeklyReview, weekKey } from "../engines/review.js";
 
 /** Situações do item na Pluggy, em português. */
 export const STATUS_TEXT: Record<string, string> = {
@@ -38,6 +39,8 @@ export function badgeCount(d: Dashboard, now: Date = new Date()): number {
   return d.pending.length + (d.data.health?.connections ?? []).filter((c) => connectionProblem(c, now)).length;
 }
 
+/** Hora do aviso da revisão da semana, no domingo (horário de Brasília). */
+export const WEEKLY_HOUR = 18;
 /** Hora em que o resumo do dia pode sair (horário de Brasília). */
 export const DAILY_HOUR = 8;
 /** Gastos mais antigos que isso não viram aviso (o banco às vezes manda lançamentos atrasados). */
@@ -109,6 +112,21 @@ export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hour
     const title = !prefs.valores ? "Seu dia" : left > 0n ? `Hoje você pode gastar ${formatBRL(left)}` : "Hoje o valor do dia já acabou";
     const pace = prefs.valores ? `Por dia até ${dm(d.daily.bindingDate)}: ${formatBRL(d.daily.perDay)}. Sua média: ${formatBRL(d.daily.usualPerDay)}.` : "";
     notes.push({ tag: "cfo-resumo", title, body: [pace, dueText].filter(Boolean).join(" "), url: "./#inicio" });
+  }
+
+  // Revisão da semana: domingo a partir das 18h, uma vez por semana.
+  const isSunday = new Date(`${today}T12:00:00Z`).getUTCDay() === 0;
+  if (prefs.resumo && isSunday && hourLocal >= WEEKLY_HOUR && state.weekly !== weekKey(today) && state.seen !== undefined) {
+    next.weekly = weekKey(today);
+    const entries = spendEntries(d.txs, nameOf, { splits: d.data.splits, tagsOf: (t) => (d.data.tags ?? {})[t.id] ?? [] });
+    const r = weeklyReview(d, entries, now);
+    const n = r.items.length;
+    notes.push({
+      tag: "cfo-revisao",
+      title: n ? `Revisão da semana: ${n === 1 ? "1 coisa" : `${n} coisas`} para decidir` : "Revisão da semana",
+      body: prefs.valores ? `Saiu ${formatBRL(r.week.total)} em gastos nos últimos 7 dias. Leva 2 minutos.` : "Leva 2 minutos.",
+      url: "./#revisao",
+    });
   }
 
   // Fechamento do mês anterior: a partir do dia 1, depois das 8h, uma vez por mês.
@@ -219,6 +237,16 @@ export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hour
           body: prefs.valores ? `${formatBRL(r.amount)} previsto para ${dm(r.due)}.` : `Previsto para ${dm(r.due)}.`,
           url: "./#planejar",
         });
+    }
+    // Bem ou dívida fora do banco sem conferir há 6 meses: um aviso por valor informado.
+    for (const m of d.data.manual ?? []) {
+      if (!m.stale) continue;
+      alert(`manual:${m.id}:${m.updatedAt}`, {
+        tag: `cfo-manual-${m.id}`.slice(0, 64),
+        title: `Confira o valor de ${m.name}`,
+        body: "Faz 6 meses que você informou. Atualize em Patrimônio, Fora do banco.",
+        url: "./#patrimonio",
+      });
     }
     for (const s of d.built.input.scheduled) {
       if (s.amount >= 0n || abs(s.amount) < DUE_MIN || s.date < today || s.date > addDays(today, 2)) continue;

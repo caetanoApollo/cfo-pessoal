@@ -2,7 +2,7 @@ import { abs, max, type Cents } from "../domain/money.js";
 import { addDays, diffDays, type ISODate } from "../domain/dates.js";
 import type { Account, CardBill, Tx } from "../domain/types.js";
 import type { BalanceInput } from "../ledger/metrics.js";
-import type { ProjectionInput, ScheduledItem } from "./projection.js";
+import { calibrationFrom, type ProjectionInput, type ScheduledItem } from "./projection.js";
 import { closingOf } from "./card.js";
 
 /** Dias do histórico longo: um ano e um mês, para o mesmo período do ano passado existir. */
@@ -122,7 +122,16 @@ export function buildProjectionInput(a: BuildArgs): BuiltInput {
   const recentStart = addDays(historyEndExclusive, -historyDays);
 
   return {
-    input: { today: a.today, liquidBalance: liquid, reserve: a.reserve, scheduled, variableHistory, longHistory, horizonDays: a.horizonDays },
+    input: {
+      today: a.today,
+      liquidBalance: liquid,
+      reserve: a.reserve,
+      scheduled,
+      variableHistory,
+      longHistory,
+      horizonDays: a.horizonDays,
+      calibration: calibrationFrom(longHistory, a.horizonDays, historyDays),
+    },
     cardObligations,
     historyStart: historyStart > recentStart ? historyStart : recentStart,
   };

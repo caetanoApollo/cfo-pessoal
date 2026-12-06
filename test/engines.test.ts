@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forecastVariable, livreParaDecidir, project, type ProjectionInput, type ScheduledItem } from "../src/engines/projection.js";
+import { calibrationFrom, forecastVariable, livreParaDecidir, project, recentDailyMean, type ProjectionInput, type ScheduledItem } from "../src/engines/projection.js";
 import { compareCashVsInstallments, simulate } from "../src/engines/simulator.js";
 import { parseCents } from "../src/domain/money.js";
 
@@ -121,7 +121,8 @@ describe("sazonalidade e margem de erro", async () => {
     const f = seasonalFactor(h, 30)!;
     expect(f).toBe(1.5);
     const input = { today: "2026-12-06", liquidBalance: 0n, reserve: 0n, scheduled: [], variableHistory: h, horizonDays: 30 };
-    expect(project(input, "realistic").variableTotal).toBe(450000n);
+    // 30 dias a R$ 100 por dia, vezes 1,5; a média ponderada traz um resto mínimo do mês caro.
+    expect(Number(project(input, "realistic").variableTotal) / 450000).toBeCloseTo(1, 2);
   });
 
   it("confere a previsão em datas passadas", () => {
@@ -131,5 +132,43 @@ describe("sazonalidade e margem de erro", async () => {
     expect(c.low).toBeCloseTo(1);
     expect(c.high).toBeCloseTo(1);
     expect(backtestVariable(flat(40), 30)).toBeNull();
+  });
+});
+
+describe("previsão com peso nos dias recentes e correção pelos erros passados", () => {
+  // Gasto que sobe 0,5% ao dia: a média simples fica sempre atrás.
+  const rising = Array.from({ length: 365 }, (_, i) => BigInt(Math.round(5000 * Math.pow(1.005, i))));
+
+  it("dias recentes pesam mais: com o gasto subindo, a média ponderada fica acima da simples", () => {
+    const simple = Number(rising.reduce((a, b) => a + b, 0n)) / rising.length;
+    expect(recentDailyMean(rising)).toBeGreaterThan(simple);
+    expect(recentDailyMean([100n, 100n, 100n])).toBeCloseTo(100);
+  });
+
+  it("aprende quanto errou e corrige o realista para perto do que aconteceu", () => {
+    const history = rising.slice(0, 275);
+    const ratios = calibrationFrom(history, 90, 180)!;
+    expect(ratios.length).toBeGreaterThanOrEqual(6);
+    // Errou sempre para baixo, então todos os erros são maiores que 1.
+    expect(ratios[0]!).toBeGreaterThan(1);
+    const base = { today: "2026-12-06", liquidBalance: 0n, reserve: 0n, scheduled: [], variableHistory: history.slice(-180), horizonDays: 90 } satisfies ProjectionInput;
+    const actual = Number(rising.slice(275).reduce((a, b) => a + b, 0n));
+    const raw = Number(project(base, "realistic").variableTotal);
+    const fixed = Number(project({ ...base, calibration: ratios }, "realistic").variableTotal);
+    expect(Math.abs(fixed - actual)).toBeLessThan(Math.abs(raw - actual));
+    expect(project({ ...base, calibration: ratios }, "realistic").calibrated).toBeGreaterThan(1);
+  });
+
+  it("no conservador e no Livre a correção nunca baixa a previsão", () => {
+    const history = rising.slice(0, 275).map((v) => v);
+    const base = { today: "2026-12-06", liquidBalance: 0n, reserve: 0n, scheduled: [], variableHistory: history.slice(-180), horizonDays: 90 } satisfies ProjectionInput;
+    const low = Array.from({ length: 10 }, () => 0.8); // passado em que se gastou menos que o previsto
+    expect(project({ ...base, calibration: low }, "conservative").variableTotal).toBe(project(base, "conservative").variableTotal);
+    expect(livreParaDecidir({ ...base, calibration: low }).variableTotal).toBe(livreParaDecidir(base).variableTotal);
+    expect(project({ ...base, calibration: low }, "realistic").variableTotal < project(base, "realistic").variableTotal).toBe(true);
+  });
+
+  it("com poucas conferências não corrige", () => {
+    expect(calibrationFrom(rising.slice(0, 130), 90, 180)).toBeNull();
   });
 });

@@ -139,7 +139,7 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
     ...plans,
     investments,
     income,
-    manual: await loadManual(db),
+    manual: await loadManual(db, today),
     receivables: await loadReceivables(db),
     investmentHistory,
     fixedIncomes: ((await repo.getSetting<(Omit<FixedIncome, "amount"> & { amount: string })[]>(db, SETTING_FIXED_INCOMES)) ?? []).map((f) => ({

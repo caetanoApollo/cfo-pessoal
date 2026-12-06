@@ -1083,3 +1083,20 @@ html, body { overscroll-behavior-y: none; }
 .manual-val, .recv-acts { display: inline-flex; align-items: baseline; gap: var(--s3); }
 .manual-list li.manual-edit { display: block; }
 .manual-list + .goal-form { margin-top: var(--s3); }
+.health-warn { border-left: 3px solid #f59e0b; }
+.health-warn ol { margin: var(--s2) 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+
+/* Revisão da semana */
+.review-list { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.review-item { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s3); text-align: left; padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); border: 0; color: inherit; font: inherit; cursor: pointer; min-height: 44px; }
+.review-item:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface-2)); }
+.review-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.review-text small { color: var(--muted); font-size: 13px; }
+.review-val { font-weight: 600; white-space: nowrap; }
+.review-foot { display: flex; justify-content: center; margin: var(--s4) 0; }
+@media (max-width: 520px) {
+  .review-item { grid-template-columns: 1fr auto; }
+  .review-item .pill { grid-column: 1 / -1; justify-self: start; }
+}
+.manual-list li.manual-edit, .manual-list li.manual-edit .goal-form, .manual-list li.manual-edit label { text-align: left; }
+.manual-list li.manual-edit .goal-form { width: 100%; }

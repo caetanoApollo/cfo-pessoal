@@ -57,4 +57,21 @@ describe("resolveCnpjNames com falhas", async () => {
     expect(await repo.getSetting(db, "cnpj_failures")).toEqual({});
     await db.close();
   });
+
+  it("o celular ignora a espera das recusas do GitHub (403) e acha o nome", async () => {
+    const db = await openDb(undefined, "");
+    await db.query("INSERT INTO institution (id, name) VALUES ('i','Banco')");
+    await db.query("INSERT INTO connection (id, institution_id, pluggy_item_id, status) VALUES ('c','i','c','UPDATED')");
+    await db.query("INSERT INTO account (id, connection_id, type, name) VALUES ('a','c','checking','Conta')");
+    await db.query(
+      "INSERT INTO ledger_transaction (id, account_id, external_id, date, amount_cents, raw_description, kind) VALUES ('t','a','t','2026-12-01',-1000,'PIX 42.591.651/0001-43 LOJA','expense')",
+    );
+    const t0 = new Date("2026-12-06T10:00:00Z");
+    await resolveCnpjNames(db, { fetch: async () => new Response("", { status: 403 }), now: t0, sleep: async () => {} });
+    const ok = async () => Response.json({ nome_fantasia: "LOJA EXEMPLO", razao_social: "EXEMPLO LTDA" });
+    const later = new Date(t0.getTime() + 60_000);
+    expect((await resolveCnpjNames(db, { fetch: ok, now: later, sleep: async () => {} })).looked).toBe(0);
+    expect((await resolveCnpjNames(db, { fetch: ok, now: later, sleep: async () => {}, retryReasons: ["403"] })).found).toBe(1);
+    await db.close();
+  });
 });

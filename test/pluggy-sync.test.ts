@@ -165,8 +165,9 @@ describe("sincronização com o MeuPluggy", () => {
     const stale = await loadLedgerData(db, later);
     expect(stale.warnings[0]).toMatch(/desatualizados/);
     const d = buildDashboard(stale);
-    // A previsão de gasto variável é a mesma de quando os dados eram novos.
-    expect(d.livre.variableTotal).toBe(fresh.livre.variableTotal);
+    // A previsão de gasto variável fica perto da de quando os dados eram novos (o último dia lido
+    // entra no histórico), em vez de cair para zero pelos dias sem leitura.
+    expect(Number(d.livre.variableTotal) / Number(fresh.livre.variableTotal)).toBeGreaterThan(0.9);
     expect(d.livre.variableTotal > 0n).toBe(true);
     await db.close();
   });

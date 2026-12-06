@@ -32,8 +32,19 @@ const check = (ok: boolean, what: string) => {
 
 async function makeVault(): Promise<Buffer> {
   const db = await openDb(undefined, "");
-  const client = new PluggyClient("id", "secret", { fetch: fakeFetch(initialState()), sleep: async () => {} });
+  const st = initialState();
+  // Um Pix para empresa com CNPJ no texto: o nome sai da BrasilAPI (falsa aqui), buscado pelo navegador.
+  st.txs["acc-cc"]!.push({
+    id: "cc-pix-loja", accountId: "acc-cc", date: "2026-03-20T03:00:00.000Z", amount: 80, type: "DEBIT",
+    description: "PIX 42.591.651/0001-43 PAGAMENTO", status: "POSTED", category: null, creditCardMetadata: null,
+  });
+  const client = new PluggyClient("id", "secret", { fetch: fakeFetch(st), sleep: async () => {} });
   await runSync({ db, client, itemIds: ["item-sic", "item-nu"], now: new Date("2026-03-31T15:00:00-03:00") });
+  // Como no sync do Actions: a BrasilAPI recusou (403) e o CNPJ ficou esperando.
+  await db.query(
+    "INSERT INTO app_setting (key, value) VALUES ('cnpj_failures', $1)",
+    [JSON.stringify({ "42591651000143": { at: "2026-03-31T18:00:00.000Z", tries: 1, reason: "403" } })],
+  );
   await db.query("INSERT INTO app_setting (key, value) VALUES ('reserve_cents', '50000') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
   const file = Buffer.from(await seal(await deriveKey(PASS), await dumpDb(db, tablesOf(await readSchema()))));
   await db.close();
@@ -118,6 +129,8 @@ async function run(mode: "pub" | "priv", vault: Buffer) {
   const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   const gh = await fakeGitHub(ctx, { dataRepo: dataRepo || "dono/app", vault });
+  let cnpjCalls = 0;
+  await ctx.route("https://brasilapi.com.br/**", (r) => (cnpjCalls++, r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ nome_fantasia: "LOJA DO TESTE", razao_social: "TESTE LTDA" }) })));
   const p = await ctx.newPage();
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
@@ -203,14 +216,27 @@ async function run(mode: "pub" | "priv", vault: Buffer) {
     await p.goto(`${site.url}#planejar`);
     await p.waitForSelector("#recv-h");
     await p.locator('[aria-labelledby="recv-h"]').screenshot({ path: `${process.env.E2E_SHOTS}/receber.png` });
+    await p.goto(`${site.url}#revisao`);
+    await p.waitForSelector("#rv-dec");
+    await p.evaluate("window.scrollTo(0, 0)");
+    await p.screenshot({ path: `${process.env.E2E_SHOTS}/revisao.png`, fullPage: true });
+    await p.goto(`${site.url}#patrimonio`);
+    await p.waitForSelector("#manual-h");
+    await p.click('[aria-labelledby="manual-h"] button:has-text("Editar")');
+    await p.locator('[aria-labelledby="manual-h"]').screenshot({ path: `${process.env.E2E_SHOTS}/manual-form.png` });
     if (vp) await p.setViewportSize(vp);
   }
 
-  for (const route of ["inicio", "transacoes", "analise", "planejar", "investimentos", "patrimonio", "saude"]) {
+  for (const route of ["inicio", "transacoes", "analise", "planejar", "investimentos", "patrimonio", "revisao", "saude"]) {
     await p.goto(`${site.url}#${route}`);
     await p.waitForSelector("main.screen h1");
   }
   check(/Sicredi|Nubank/.test(await p.locator("main.screen").innerText()), "tela Saúde dos dados lista os bancos");
+
+  // Nome pelo CNPJ buscado pelo navegador, que a BrasilAPI aceita, e gravado no cofre.
+  await p.goto(`${site.url}#transacoes`);
+  await p.waitForFunction(() => document.body.innerText.toLowerCase().includes("loja do teste"), null, { timeout: 20_000 });
+  check(cnpjCalls === 1, "nome da loja pelo CNPJ buscado pelo aparelho, uma vez");
 
   // Versão nova publicada com o app aberto: puxar para baixo recarrega o app na mesma tela.
   if (mode === "pub") {

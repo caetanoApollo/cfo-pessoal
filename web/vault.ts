@@ -12,6 +12,7 @@ import { migrateWith, tablesOf, wrap, type Db } from "../src/db/core";
 import { loadLedgerData } from "../src/data/load";
 import type { LedgerData } from "../src/demo/pipeline";
 import { mutationFor, type Mutation } from "../src/server/mutations";
+import { resolveCnpjNames } from "../src/ingest/cnpj";
 import { deriveKey, dumpDb, gitBlobSha, restoreDb, saltOf, seal, unseal, type Dump, type VaultKey } from "../src/vault/vault";
 
 const REPO = (import.meta.env.VITE_CFO_REPO as string | undefined) ?? "";
@@ -308,6 +309,23 @@ async function apply(job: Mutation): Promise<unknown> {
     state = await load(state!.key, remote);
   }
   throw new Error("Os dados mudaram várias vezes seguidas. Tente de novo.");
+}
+
+/**
+ * Nomes de loja pelo CNPJ, buscados daqui do aparelho: a BrasilAPI recusa o GitHub Actions. Até 25
+ * por abertura do app; só grava no repositório se achou algo. Devolve quantos CNPJs foram lidos.
+ */
+export async function lookupNames(): Promise<number> {
+  if (!state || !token) return 0;
+  const job: Mutation = (db) => resolveCnpjNames(db, { fetch: (u) => fetch(u), limit: 25, pauseMs: 300, retryReasons: ["403"] });
+  const first = (await job(state.db)) as { looked: number };
+  if (!first.looked) return 0;
+  if ((await put()) === "ok") return first.looked;
+  // Outro aparelho ou o sync gravaram no meio: pega a versão nova e refaz.
+  const remote = await fetchRemote();
+  if (!remote) return 0;
+  state = await load(state.key, remote);
+  return ((await apply(job)) as { looked: number }).looked;
 }
 
 /** Pede ao GitHub Actions um sync agora e espera o arquivo mudar (até 6 minutos). */

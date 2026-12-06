@@ -124,8 +124,8 @@ export function buildDashboard(data: LedgerData): Dashboard {
   const worth = netWorth(
     data.accounts,
     balanceInputs,
-    manual.filter((m) => m.side === "asset"),
-    manual.filter((m) => m.side === "liability"),
+    manual.filter((m) => m.side === "asset").map((m) => ({ name: m.name, value: m.current })),
+    manual.filter((m) => m.side === "liability").map((m) => ({ name: m.name, value: m.current })),
   );
   // Lançamentos manuais não têm histórico: entram com o valor de hoje em toda a curva, para não
   // aparecer um salto no dia em que foram anotados.

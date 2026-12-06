@@ -3,6 +3,7 @@ import { connectionProblem, consentDays, hoursSince, STALE_HOURS, type HealthCon
 import { STATUS_TEXT } from "../../src/notify/plan";
 import { syncLabel } from "../format";
 import type { Route } from "../App";
+import { privateData, vaultMode, vaultRepo } from "../vault";
 
 const local = (iso: string) => {
   const d = new Date(iso);
@@ -65,6 +66,31 @@ export function Health({ d, go }: { d: Dashboard; go: (r: Route, hash?: string) 
           {syncs.length > 0 && `Último sync ${local(syncs[0]!.at)}${failed ? `; ${failed} dos últimos ${syncs.length} tiveram falha` : ""}.`}
         </p>
       </header>
+
+      {vaultMode && !privateData && (
+        <section className="card health-warn" aria-labelledby="h-onde">
+          <h2 id="h-onde">Seus dados estão num repositório público</h2>
+          <p className="support">
+            O arquivo do cofre é criptografado, mas qualquer pessoa pode baixá-lo e tentar adivinhar a frase-senha sem limite de tentativas. Num repositório privado,
+            só você baixa. Leva uns 10 minutos, tudo no GitHub:
+          </p>
+          <ol className="support">
+            <li>Crie um repositório privado vazio, por exemplo cfo-dados.</li>
+            <li>Crie um token fine-grained só para ele, com Contents: Read and write, e grave como secret CFO_DATA_TOKEN no ambiente github-pages do repositório do app.</li>
+            <li>No repositório do app, crie a variável CFO_DATA_REPO com seu-usuario/cfo-dados.</li>
+            <li>Inclua o cfo-dados no token que o app usa, com Contents: Read and write.</li>
+            <li>Rode o workflow Pages e depois o Sync; abra o app, que pede a frase-senha e o token uma vez.</li>
+            <li>Com os dados abrindo, apague o branch cfo-data do repositório do app.</li>
+          </ol>
+          <p className="support">
+            Passo a passo completo na seção 9 do guia:{" "}
+            <a href={`https://github.com/${vaultRepo}/blob/main/deploy/pages/README.md#9-dados-num-reposit%C3%B3rio-privado-recomendado`} target="_blank" rel="noreferrer">
+              deploy/pages/README.md
+            </a>
+            .
+          </p>
+        </section>
+      )}
 
       <div className="two">
         <section className="card" aria-labelledby="h-bancos">

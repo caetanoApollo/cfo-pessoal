@@ -47,7 +47,18 @@ export const retryAfterMs = (tries: number) => Math.min(30 * 86_400_000, 6 * 3_6
  */
 export async function resolveCnpjNames(
   db: Db,
-  opts: { fetch?: Fetch; limit?: number; pauseMs?: number; sleep?: (ms: number) => Promise<void>; now?: Date } = {},
+  opts: {
+    fetch?: Fetch;
+    limit?: number;
+    pauseMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    now?: Date;
+    /**
+     * Falhas que não contam para a espera. O app no celular passa ["403"]: a BrasilAPI recusa os
+     * servidores do GitHub Actions, mas responde ao celular, então essas falhas não valem para ele.
+     */
+    retryReasons?: string[];
+  } = {},
 ): Promise<{ looked: number; found: number; pending: number; failed: Record<string, number>; waiting: number }> {
   const limit = opts.limit ?? 40;
   const now = opts.now ?? new Date();
@@ -63,7 +74,8 @@ export async function resolveCnpjNames(
         .filter((c): c is string => !!c),
     ),
   ].filter((c) => !cache[c]);
-  const due = (c: string) => !failures[c] || now.getTime() - Date.parse(failures[c]!.at) >= retryAfterMs(failures[c]!.tries);
+  const retry = new Set(opts.retryReasons ?? []);
+  const due = (c: string) => !failures[c] || retry.has(failures[c]!.reason) || now.getTime() - Date.parse(failures[c]!.at) >= retryAfterMs(failures[c]!.tries);
   const wanted = unknown.filter(due);
   let looked = 0;
   let found = 0;

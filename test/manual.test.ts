@@ -162,3 +162,43 @@ describe("contas a receber", () => {
     expect(mutationFor("/api/receivables", { name: "X", amount: "100" })).toHaveProperty("error");
   });
 });
+
+describe("bens que perdem valor", async () => {
+  const { depreciated, STALE_MANUAL_DAYS } = await import("../src/ledger/manual.js");
+
+  it("perde a taxa por ano, composta, e nada sem taxa", () => {
+    expect(Number(depreciated(1000000n, 10, "2025-12-06", "2026-12-06")) / 900000).toBeCloseTo(1, 3);
+    expect(Number(depreciated(1000000n, 10, "2024-12-06", "2026-12-06")) / 810000).toBeCloseTo(1, 3);
+    expect(depreciated(1000000n, 0, "2020-01-01", "2026-12-06")).toBe(1000000n);
+    expect(depreciated(1000000n, undefined, "2020-01-01", "2026-12-06")).toBe(1000000n);
+  });
+
+  it("entra no patrimônio pelo valor de hoje e pede conferência depois de 6 meses", async () => {
+    const db = await synced();
+    await run(db, "/api/manual", { name: "Fiesta 2013", side: "asset", value: "3000000", depreciation: 10 });
+    const id = (await loadLedgerData(db, NOW)).manual![0]!.id;
+    // Volta a data do valor informado em um ano.
+    await db.query("UPDATE manual_entry SET updated_at = now() - interval '366 days' WHERE id = $1", [id]);
+    const later = new Date(Date.now());
+    const d = buildDashboard(await loadLedgerData(db, later));
+    const m = d.data.manual![0]!;
+    expect(m.depreciation).toBe(10);
+    expect(Number(m.current) / 2700000).toBeCloseTo(1, 2);
+    expect(m.stale).toBe(true);
+    expect(STALE_MANUAL_DAYS).toBe(180);
+
+    const prefs = { ...DEFAULT_PUSH_PREFS, gastos: false, resumo: false };
+    const r = planNotes(d, prefs, { seen: [] }, 10, later);
+    expect(r.notes.filter((n) => n.title === "Confira o valor de Fiesta 2013")).toHaveLength(1);
+    expect(planNotes(d, prefs, r.state, 11, later).notes.some((n) => n.title.startsWith("Confira o valor"))).toBe(false);
+
+    // Salvar de novo zera a contagem.
+    await run(db, "/api/manual", { id, name: "Fiesta 2013", side: "asset", value: "2700000", depreciation: 10 });
+    expect((await loadLedgerData(db, later)).manual![0]!.stale).toBe(false);
+    await expect(run(db, "/api/manual", { id, name: "X", side: "asset", value: "100", depreciation: 80 })).rejects.toThrow(/entre 0 e 50/);
+    // Dívida não deprecia.
+    await run(db, "/api/manual", { name: "Dívida", side: "liability", value: "100000", depreciation: 10 });
+    expect((await loadLedgerData(db, later)).manual!.find((x) => x.name === "Dívida")!.depreciation).toBeUndefined();
+    await db.close();
+  });
+});

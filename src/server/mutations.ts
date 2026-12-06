@@ -102,8 +102,19 @@ export function mutationFor(path: string, b: Record<string, unknown>): Mutation 
       case "/api/manual":
         return typeof b.id === "string" && b.remove === true
           ? (db) => setManual(db, { id: b.id as string, remove: true })
-          : typeof b.name === "string" && typeof b.side === "string" && typeof b.value === "string" && (b.id === undefined || typeof b.id === "string")
-            ? (db) => setManual(db, { id: b.id as string | undefined, name: b.name as string, side: b.side as string, value: b.value as string })
+          : typeof b.name === "string" &&
+              typeof b.side === "string" &&
+              typeof b.value === "string" &&
+              (b.id === undefined || typeof b.id === "string") &&
+              (b.depreciation === undefined || typeof b.depreciation === "number")
+            ? (db) =>
+                setManual(db, {
+                  id: b.id as string | undefined,
+                  name: b.name as string,
+                  side: b.side as string,
+                  value: b.value as string,
+                  depreciation: b.depreciation as number | undefined,
+                })
             : null;
       case "/api/receivables":
         if (typeof b.id === "string" && b.remove === true) return (db) => setReceivable(db, { id: b.id as string, remove: true });
