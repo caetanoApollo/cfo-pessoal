@@ -92,7 +92,7 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
   }
 
   const reserveStr = await repo.getSetting<string>(db, SETTING_RESERVE);
-  if (reserveStr === null) warnings.push("Reserva mínima não definida; usando R$ 0. Defina com: npm run config -- reserva 10000");
+  if (reserveStr === null) warnings.push("Reserva mínima não definida; usando R$ 0. Defina em Planejar, Reserva mínima.");
   const incomeStr = await repo.getSetting<string>(db, SETTING_INCOME);
 
   return {

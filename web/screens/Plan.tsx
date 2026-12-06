@@ -11,6 +11,7 @@ import { M } from "../privacy";
 import { Bills } from "../components/plans/Bills";
 import { Budgets } from "../components/plans/Budgets";
 import { Goals } from "../components/plans/Goals";
+import { Reserve } from "../components/plans/Reserve";
 import { Subscriptions } from "../components/plans/Subscriptions";
 
 const SC_LABEL: Record<Scenario, string> = {
@@ -34,6 +35,8 @@ export function Plan({ d, live, reload }: { d: Dashboard; live: boolean; reload:
       </header>
 
       <Livre d={d} />
+
+      <Reserve d={d} live={live} reload={reload} defined={!d.data.warnings.some((w) => w.startsWith("Reserva mínima não definida"))} />
 
       <div className="two">
         <Goals d={d} live={live} reload={reload} />

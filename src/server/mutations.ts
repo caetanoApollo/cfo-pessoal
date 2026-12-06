@@ -8,6 +8,8 @@
 import type { Db } from "../db/core.js";
 import { reclassify, setCategory, setName, setOneOff } from "../ledger/rebuild.js";
 import { setBudget, setGoal, setSplit, setTags } from "../ledger/plansStore.js";
+import { setSetting } from "../db/repo.js";
+import { SETTING_RESERVE } from "../data/load.js";
 
 export type Mutation = (db: Db) => Promise<unknown>;
 
@@ -21,6 +23,7 @@ export const MUTATION_REASON: Record<string, string> = {
   "/api/budgets": "budgets",
   "/api/goals": "goals",
   "/api/transactions/one-off": "gasto pontual",
+  "/api/settings/reserve": "reserva",
 };
 
 const ERR: Record<string, string> = {
@@ -28,6 +31,7 @@ const ERR: Record<string, string> = {
   "/api/transactions/category": "Informe txId, category (ou null) e scope (one ou same).",
   "/api/transactions/name": "Informe txId e name (ou null).",
   "/api/transactions/one-off": "Informe txId e oneOff (true ou false).",
+  "/api/settings/reserve": "Informe amount em centavos, como texto de dígitos.",
 };
 
 /**
@@ -70,6 +74,11 @@ export function mutationFor(path: string, b: Record<string, unknown>): Mutation 
           : typeof b.name === "string" && typeof b.target === "string" && typeof b.saved === "string" && typeof b.due === "string" && (b.id === undefined || typeof b.id === "string")
             ? (db) => setGoal(db, { id: b.id as string | undefined, name: b.name as string, target: b.target as string, saved: b.saved as string, due: b.due as string })
             : null;
+      case "/api/settings/reserve":
+        // Centavos em texto (bigint não passa por JSON); limite de R$ 100 milhões contra erro de digitação.
+        return typeof b.amount === "string" && /^\d{1,11}$/.test(b.amount)
+          ? async (db) => (await setSetting(db, SETTING_RESERVE, BigInt(b.amount as string).toString()), { reserve: b.amount })
+          : null;
       case "/api/transactions/one-off":
         return typeof b.txId === "string" && typeof b.oneOff === "boolean"
           ? async (db) => ({ oneOff: (await setOneOff(db, b.txId as string, b.oneOff as boolean)).length })

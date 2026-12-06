@@ -45,3 +45,19 @@ describe("cofre", () => {
     expect(typeof mutationFor("/api/goals", { id: "g", remove: true })).toBe("function");
   });
 });
+
+describe("reserva pela tela", () => {
+  it("grava em centavos e recusa valor inválido", async () => {
+    const db = await openDb(undefined, "");
+    expect(mutationFor("/api/settings/reserve", { amount: "-5" })).toHaveProperty("error");
+    expect(mutationFor("/api/settings/reserve", { amount: 1000 })).toHaveProperty("error");
+    const job = mutationFor("/api/settings/reserve", { amount: "100000" });
+    if (typeof job !== "function") throw new Error("deveria aceitar");
+    await job(db);
+    const { loadLedgerData } = await import("../src/data/load.js");
+    const data = await loadLedgerData(db);
+    expect(data.reserve).toBe(100000n);
+    expect(data.warnings.some((w) => w.startsWith("Reserva mínima não definida"))).toBe(false);
+    await db.close();
+  }, 30_000);
+});
