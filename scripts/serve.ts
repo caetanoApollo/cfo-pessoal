@@ -84,7 +84,7 @@ const scheduler = createSyncScheduler(async () => {
     for (const w of r.warnings) log(`aviso: ${w}`);
     if (process.env.CNPJ_LOOKUP !== "0") {
       const n = await resolveCnpjNames(db).catch(() => null);
-      if (n?.looked) log(`nomes fantasia: ${n.looked} CNPJs consultados, ${n.found} com nome${n.pending ? `, ${n.pending} para o próximo sync` : ""}`);
+      if (n?.looked || n?.waiting) log(`nomes fantasia: ${n.looked} consultados, ${n.found} com nome, falhas ${JSON.stringify(n.failed)}, ${n.waiting} esperando`);
     }
     const pushed = await sendPushes(db, { subject: pushSubject() }).catch((e: Error) => (log(`notificações: ${e.message}`), null));
     if (pushed?.notes) log(`notificações: ${pushed.notes} aviso(s) para ${pushed.devices} aparelho(s)`);

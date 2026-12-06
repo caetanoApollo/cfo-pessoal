@@ -11,6 +11,7 @@ import { toLocalDate, type ISODate } from "../domain/dates.js";
 import type { Db } from "../db/db.js";
 import { supersededConnections } from "./supersede.js";
 export { supersededConnections };
+import { loadHealth } from "./health.js";
 import { pushInfo } from "../notify/store.js";
 import * as repo from "../db/repo.js";
 import { analyzeCard } from "../engines/card.js";
@@ -105,6 +106,10 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
     );
   }
 
+  const perConnection = new Map<string, number>();
+  for (const a of accounts) if (a.connectionId) perConnection.set(a.connectionId, (perConnection.get(a.connectionId) ?? 0) + 1);
+  const health = await loadHealth(db, connections, perConnection, now);
+
   const reserveStr = await repo.getSetting<string>(db, SETTING_RESERVE);
   if (reserveStr === null) warnings.push("Reserva mínima não definida; usando R$ 0. Defina em Planejar, Reserva mínima.");
   const incomeStr = await repo.getSetting<string>(db, SETTING_INCOME);
@@ -140,6 +145,7 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
       amount: BigInt(f.amount),
     })),
     push: await pushInfo(db),
+    health,
     warnings,
   };
 }

@@ -7,6 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "e2e": "tsx e2e/pages.e2e.mts",
     "probe": "tsx --env-file-if-exists=.env scripts/probe.ts",
     "dev": "vite",
     "build": "vite build",
@@ -27,6 +28,7 @@
     "@types/react-dom": "^18.3.7",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^4.7.0",
+    "playwright": "1.63.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tsx": "^4.19.0",

@@ -10,6 +10,7 @@ import { addDays, toLocalDate, type ISODate } from "../domain/dates.js";
 import type { Account, CardBill, Tx } from "../domain/types.js";
 import type { Db } from "../db/db.js";
 import * as repo from "../db/repo.js";
+import { SETTING_CONSENT } from "../data/health.js";
 import { supersededConnections } from "../data/supersede.js";
 import { reconcile } from "../ledger/reconcile.js";
 import { saveItemInvestments } from "../ledger/investmentsStore.js";
@@ -254,6 +255,13 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
         await repo.upsertSnapshot(db, invId, today, f.invBalance);
       }
       if (f.investments) await saveItemInvestments(db, f.item.id, f.investments, today);
+    }
+
+    // Validade da autorização de cada item, para a tela Saúde dos dados e o alerta de renovação.
+    if (fetched.length) {
+      const consent = { ...((await repo.getSetting<Record<string, string | null>>(db, SETTING_CONSENT)) ?? {}) };
+      for (const f of fetched) consent[f.item.id] = f.item.consentExpiresAt ?? null;
+      await repo.setSetting(db, SETTING_CONSENT, consent);
     }
 
     // Banco reconectado: a conta de investimentos do item antigo ficaria somando o saldo velho.

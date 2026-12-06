@@ -10,6 +10,16 @@ import { spendEntries } from "../engines/analysis.js";
 import { categoryLabel } from "../ledger/categories.js";
 import { displayName } from "../ledger/names.js";
 import type { PushPrefs, PushState } from "./store.js";
+import { connectionProblem, consentDays, hoursSince } from "../data/health.js";
+
+/** Situações do item na Pluggy, em português. */
+export const STATUS_TEXT: Record<string, string> = {
+  LOGIN_ERROR: "O banco recusou o acesso. Reconecte a conta no MeuPluggy.",
+  OUTDATED: "O banco parou de atualizar. Abra o MeuPluggy e atualize a conexão.",
+  WAITING_USER_INPUT: "O banco pede uma confirmação sua no MeuPluggy.",
+  WAITING_USER_ACTION: "O banco pede uma ação sua no MeuPluggy.",
+  USER_AUTHORIZATION_EXPIRED: "A autorização expirou. Renove no MeuPluggy.",
+};
 
 export interface Note {
   /** Avisos com a mesma tag se substituem no aparelho. */
@@ -33,7 +43,7 @@ const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "
 const dm = (d: ISODate) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 const list = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} e ${xs.at(-1)}`);
 
-export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hourLocal: number): { notes: Note[]; state: PushState } {
+export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hourLocal: number, now: Date = new Date()): { notes: Note[]; state: PushState } {
   const today = d.data.today;
   const money = (v: Cents) => (prefs.valores ? formatBRL(v) : "");
   const withValue = (text: string, v: Cents) => (prefs.valores ? `${text} ${formatBRL(v)}` : text);
@@ -101,6 +111,47 @@ export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hour
       next.alerts!.push(key);
       notes.push(n);
     };
+    // Banco com problema vem antes: sem ele os outros números ficam velhos.
+    for (const c of d.data.health?.connections ?? []) {
+      const problem = connectionProblem(c, now);
+      if (problem === "erro") {
+        alert(`conn:${c.id}:${c.status}`, {
+          tag: `cfo-conn-${c.id}`.slice(0, 64),
+          title: `${c.institution}: conexão com problema`,
+          body: `${STATUS_TEXT[c.status] ?? `Situação ${c.status}.`} Abra Saúde dos dados para ver o que fazer.`,
+          url: "./#saude",
+        });
+      } else if (problem === "consentimento") {
+        const days = consentDays(c, now)!;
+        // Avisa com 7 dias e de novo no último dia.
+        const step = days <= 1 ? 1 : 7;
+        alert(`consent:${c.id}:${c.consentExpiresAt}:${step}`, {
+          tag: `cfo-consent-${c.id}`.slice(0, 64),
+          title: days < 0 ? `${c.institution}: autorização expirada` : `${c.institution}: autorização vence ${days <= 0 ? "hoje" : days === 1 ? "amanhã" : `em ${days} dias`}`,
+          body: "Renove no MeuPluggy para os dados continuarem chegando.",
+          url: "./#saude",
+        });
+      } else if (problem === "parado") {
+        const at = c.providerUpdatedAt ?? c.lastSyncAt ?? "";
+        alert(`stale:${c.id}:${at}`, {
+          tag: `cfo-stale-${c.id}`.slice(0, 64),
+          title: `${c.institution}: sem dados novos há ${Math.floor(hoursSince(c, now)! / 24)} dia(s)`,
+          body: "O banco não atualizou no MeuPluggy. Abra o MeuPluggy e atualize, ou reconecte a conta.",
+          url: "./#saude",
+        });
+      }
+    }
+    // Leitura que falhou no último sync (Pluggy fora do ar, item apagado): um aviso por dia.
+    const last = d.data.health?.syncs[0];
+    for (const i of last?.items ?? []) {
+      if (i.ok) continue;
+      alert(`read:${i.institution}:${today}`, {
+        tag: "cfo-read",
+        title: `Falha ao ler ${i.institution === "?" ? "um banco" : i.institution}`,
+        body: "O último sync não conseguiu ler este item. Veja Saúde dos dados.",
+        url: "./#saude",
+      });
+    }
     for (const s of d.built.input.scheduled) {
       if (s.amount >= 0n || abs(s.amount) < DUE_MIN || s.date < today || s.date > addDays(today, 2)) continue;
       const when = s.date === today ? "hoje" : s.date === addDays(today, 1) ? "amanhã" : `em ${dm(s.date)}`;

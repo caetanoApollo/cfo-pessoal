@@ -2,6 +2,7 @@
  * Pipeline completo, do ledger bruto aos números da tela. É o mesmo caminho que o job diário vai
  * seguir com dados reais: reconciliar, medir, detectar recorrências, montar a projeção.
  */
+import type { DataHealth } from "../data/health.js";
 import type { PushInfo } from "../notify/store.js";
 import { shortAccountName } from "../ledger/describe.js";
 import { guessCategory } from "../ledger/categories.js";
@@ -65,6 +66,8 @@ export interface LedgerData {
   oneOffIncomes: OneOffIncome[];
   /** Notificações no celular: chave pública, aparelhos inscritos e preferências. */
   push?: PushInfo;
+  /** Estado dos bancos e dos syncs (tela Saúde dos dados). */
+  health?: DataHealth;
   warnings: string[];
 }
 

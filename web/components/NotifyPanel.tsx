@@ -8,7 +8,7 @@ import { vaultMode } from "../vault";
 const PREFS: { key: keyof PushPrefs; label: string; hint: string }[] = [
   { key: "gastos", label: "Gastos novos", hint: "Cada compra que chega do banco, com quanto ainda dá para gastar hoje." },
   { key: "resumo", label: "Resumo da manhã", hint: "Quanto dá para gastar no dia e o que vence hoje ou amanhã." },
-  { key: "alertas", label: "Alertas", hint: "Conta de R$ 50 ou mais vencendo em até 2 dias, limite estourado, saldo abaixo da reserva." },
+  { key: "alertas", label: "Alertas", hint: "Banco com erro, autorização perto de vencer, dados parados há mais de 36 h, conta de R$ 50 ou mais vencendo em até 2 dias, limite estourado, saldo abaixo da reserva." },
   { key: "valores", label: "Mostrar valores", hint: "Desligado, o aviso não mostra quantias na tela bloqueada." },
 ];
 

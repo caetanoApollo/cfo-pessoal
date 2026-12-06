@@ -20,9 +20,15 @@ const WORKFLOW_REF = (import.meta.env.VITE_CFO_WORKFLOW_REF as string | undefine
 const FILE = "cfo.enc";
 const API = "https://api.github.com";
 
+/** Repositório do cofre: o próprio do app, ou um privado (VITE_CFO_DATA_REPO, via vars.CFO_DATA_REPO). */
+const DATA_REPO = (import.meta.env.VITE_CFO_DATA_REPO as string | undefined) || REPO;
+
 /** Ligado quando o build foi feito para o GitHub Pages (VITE_CFO_REPO=dono/repositorio). */
 export const vaultMode = REPO !== "";
 export const vaultRepo = REPO;
+export const dataRepo = DATA_REPO;
+/** Cofre num repositório privado: ler exige o token. */
+export const privateData = DATA_REPO !== REPO;
 
 const tables = tablesOf(schemaSql);
 
@@ -52,9 +58,9 @@ function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest)
     };
   });
 }
-const kvGet = <T>(k: string) => idb<T | undefined>("readonly", (s) => s.get(k)).catch(() => undefined);
-const kvSet = (k: string, v: unknown) => idb("readwrite", (s) => s.put(v, k));
-const kvDel = (k: string) => idb("readwrite", (s) => s.delete(k)).catch(() => undefined);
+export const kvGet = <T>(k: string) => idb<T | undefined>("readonly", (s) => s.get(k)).catch(() => undefined);
+export const kvSet = (k: string, v: unknown) => idb("readwrite", (s) => s.put(v, k));
+export const kvDel = (k: string) => idb("readwrite", (s) => s.delete(k)).catch(() => undefined);
 
 async function encryptText(k: VaultKey, text: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -73,12 +79,19 @@ const headers = (extra: Record<string, string> = {}) => ({
 });
 
 /** Lê o cofre do repositório. null quando ainda não existe (o primeiro sync não rodou). */
-async function fetchRemote(): Promise<{ bytes: Uint8Array; sha: string } | null> {
-  const res = await fetch(`${API}/repos/${REPO}/contents/${FILE}?ref=${encodeURIComponent(BRANCH)}`, {
+async function fetchRemote(path = FILE): Promise<{ bytes: Uint8Array; sha: string } | null> {
+  if (privateData && !token) throw Object.assign(new Error("Os dados estão num repositório privado: cole o token do GitHub para abrir."), { code: "NEED_TOKEN" });
+  const res = await fetch(`${API}/repos/${DATA_REPO}/contents/${path}?ref=${encodeURIComponent(BRANCH)}`, {
     headers: headers({ accept: "application/vnd.github.raw+json" }),
     cache: "no-store",
   });
-  if (res.status === 404) return null;
+  if (res.status === 404) {
+    // No repositório privado, 404 também é o que o GitHub responde a um token sem acesso.
+    if (privateData && (await fetch(`${API}/repos/${DATA_REPO}`, { headers: headers() })).status === 404)
+      throw Object.assign(new Error(`O token não enxerga o repositório ${DATA_REPO}. Inclua ele no token, com Contents: Read and write.`), { code: "NEED_TOKEN" });
+    return null;
+  }
+  if (res.status === 401) throw Object.assign(new Error("O token do GitHub venceu ou foi revogado."), { code: "NEED_TOKEN" });
   if (res.status === 403 || res.status === 429) throw new Error("O GitHub limitou as leituras deste aparelho. Adicione o token no Cofre ou espere alguns minutos.");
   if (!res.ok) throw new Error(`O GitHub respondeu ${res.status} ao ler os dados.`);
   const bytes = new Uint8Array(await res.arrayBuffer());
@@ -91,7 +104,15 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
+/** Banco da página guardado ao trancar, para não criar outro PGlite a cada abertura. */
+let spareDb: Db | null = null;
+
 async function newDb(): Promise<Db> {
+  if (spareDb) {
+    const db = spareDb;
+    spareDb = null;
+    return db;
+  }
   const { PGlite } = await import("@electric-sql/pglite");
   const pg = new PGlite();
   await pg.waitReady;
@@ -109,12 +130,26 @@ async function load(key: VaultKey, remote: { bytes: Uint8Array; sha: string }): 
 
 /* ---------- API para a tela ---------- */
 
-export type UnlockResult = { ok: true } | { ok: false; error: string; empty?: boolean };
+export type UnlockResult = { ok: true } | { ok: false; error: string; empty?: boolean; needToken?: boolean };
+
+/** Token guardado neste aparelho, criptografado com a chave do cofre. */
+async function tokenWith(key: CryptoKey) {
+  const box = await kvGet<{ iv: Uint8Array; ct: Uint8Array }>("token");
+  if (!box) return null;
+  try {
+    return await decryptText({ key, salt: new Uint8Array() }, box);
+  } catch {
+    return null;
+  }
+}
 
 /** Abre com a chave guardada neste aparelho, se houver. */
 export async function autoUnlock(): Promise<boolean> {
   const stored = await kvGet<{ key: CryptoKey; salt: Uint8Array }>("key");
   if (!stored) return false;
+  // Repositório privado: o token vem antes, porque sem ele não dá para ler o cofre.
+  token ??= await tokenWith(stored.key);
+  if (privateData && !token) return false;
   try {
     const remote = await fetchRemote();
     if (!remote) return false;
@@ -133,23 +168,54 @@ export async function autoUnlock(): Promise<boolean> {
   }
 }
 
-export async function unlock(passphrase: string, remember: boolean): Promise<UnlockResult> {
+export async function unlock(passphrase: string, remember: boolean, tokenInput?: string): Promise<UnlockResult> {
   try {
+    if (tokenInput?.trim()) token = tokenInput.trim();
+    else if (privateData && !token) {
+      // O sal fica guardado (não é segredo): com ele a frase-senha abre o token deste aparelho.
+      const salt = await kvGet<Uint8Array>("salt");
+      if (salt) token = await tokenWith((await deriveKey(passphrase, salt)).key);
+      if (!token) return { ok: false, needToken: true, error: "Os dados estão num repositório privado: cole o token do GitHub para abrir." };
+    }
     const remote = await fetchRemote();
     if (!remote) return { ok: false, empty: true, error: "Ainda não há dados no repositório. Rode o sync no GitHub Actions (ver deploy/pages/README.md)." };
     const key = await deriveKey(passphrase, saltOf(remote.bytes));
     state = await load(key, remote);
+    await kvSet("salt", key.salt);
     if (remember) await kvSet("key", { key: key.key, salt: key.salt });
-    await readToken();
+    if (tokenInput?.trim()) await kvSet("token", await encryptText(key, token!));
+    else await readToken();
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: (e as Error).message };
+    if (tokenInput) token = null;
+    return { ok: false, error: (e as Error).message, needToken: (e as { code?: string }).code === "NEED_TOKEN" };
+  }
+}
+
+/** Tranca sem esquecer: tira os dados e o token da memória da página. */
+export function lock() {
+  if (state) spareDb = state.db;
+  state = null;
+  token = null;
+}
+
+/** Confere a frase-senha contra o cofre aberto (para ligar o Face ID). */
+export async function checkPassphrase(passphrase: string): Promise<boolean> {
+  if (!state) return false;
+  const k = await deriveKey(passphrase, state.key.salt);
+  try {
+    await unseal(k, await seal(state.key, { v: 1, savedAt: "", tables: {} }));
+    return true;
+  } catch {
+    return false;
   }
 }
 
 /** Esquece a chave e o token deste aparelho. */
 export async function forget() {
   await kvDel("key");
+  await kvDel("bio");
+  await kvDel("salt");
   await kvDel("token");
   token = null;
 }
@@ -163,6 +229,7 @@ export const savedAt = () => state?.saved.savedAt ?? null;
 export const hasToken = () => !!token;
 
 async function readToken() {
+  if (token) return;
   const box = await kvGet<{ iv: Uint8Array; ct: Uint8Array }>("token");
   if (!box || !state) return;
   try {
@@ -180,7 +247,7 @@ export async function setToken(value: string | null): Promise<string | null> {
     await kvDel("token");
     return null;
   }
-  const res = await fetch(`${API}/repos/${REPO}`, { headers: { authorization: `Bearer ${value.trim()}`, "x-github-api-version": "2022-11-28" } });
+  const res = await fetch(`${API}/repos/${DATA_REPO}`, { headers: { authorization: `Bearer ${value.trim()}`, "x-github-api-version": "2022-11-28" } });
   if (!res.ok) return res.status === 401 ? "Token recusado pelo GitHub." : `O GitHub respondeu ${res.status}.`;
   const perms = ((await res.json()) as { permissions?: { push?: boolean } }).permissions;
   if (perms && !perms.push) return "O token não tem permissão de escrita (Contents: Read and write) neste repositório.";
@@ -202,7 +269,7 @@ async function put(): Promise<"ok" | "conflict"> {
   const s = state!;
   const dump = await dumpDb(s.db, tables);
   const bytes = await seal(s.key, dump);
-  const res = await fetch(`${API}/repos/${REPO}/contents/${FILE}`, {
+  const res = await fetch(`${API}/repos/${DATA_REPO}/contents/${FILE}`, {
     method: "PUT",
     headers: headers({ "content-type": "application/json", accept: "application/vnd.github+json" }),
     body: JSON.stringify({ message: "Edição pelo app", content: toBase64(bytes), sha: s.sha, branch: BRANCH }),
@@ -246,6 +313,7 @@ async function apply(job: Mutation): Promise<unknown> {
 /** Pede ao GitHub Actions um sync agora e espera o arquivo mudar (até 6 minutos). */
 export async function syncNow(onWait?: () => void): Promise<"updated" | "unchanged"> {
   if (!token) throw new Error("Para buscar agora, o token precisa de Actions: Read and write. Sem ele, o sync roda sozinho a cada hora.");
+  // O sync roda no repositório do app, mesmo com os dados em outro.
   const res = await fetch(`${API}/repos/${REPO}/actions/workflows/sync.yml/dispatches`, {
     method: "POST",
     headers: headers({ "content-type": "application/json", accept: "application/vnd.github+json" }),
@@ -263,6 +331,64 @@ export async function syncNow(onWait?: () => void): Promise<"updated" | "unchang
 }
 
 export const isOpen = () => !!state;
+
+/* ---------- Versões anteriores (history/ no branch, gravadas pelo sync) ---------- */
+
+export interface Version {
+  /** Nome do arquivo em history/, começa por AAAA-MM-DD. */
+  name: string;
+  date: string;
+  size: number;
+}
+
+/** Versões guardadas, da mais nova para a mais antiga. */
+export async function listVersions(): Promise<Version[]> {
+  const res = await fetch(`${API}/repos/${DATA_REPO}/contents/history?ref=${encodeURIComponent(BRANCH)}`, {
+    headers: headers({ accept: "application/vnd.github+json" }),
+    cache: "no-store",
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`O GitHub respondeu ${res.status} ao listar as versões.`);
+  const list = (await res.json()) as { name: string; size: number; type: string }[];
+  return list
+    .filter((x) => x.type === "file" && /^\d{4}-\d{2}-\d{2}.*\.enc$/.test(x.name))
+    .map((x) => ({ name: x.name, date: x.name.slice(0, 10), size: x.size }))
+    .sort((a, b) => b.name.localeCompare(a.name));
+}
+
+/**
+ * Volta o cofre para uma versão guardada. Antes, a versão atual vai para history/ com o nome
+ * AAAA-MM-DD-antes-de-restaurar-HHMM.enc, para a restauração também poder ser desfeita.
+ */
+export async function restoreVersion(name: string): Promise<{ txs: number }> {
+  if (!state) throw new Error("Cofre fechado.");
+  if (!token) throw new Error("Para restaurar, adicione o token do GitHub primeiro.");
+  if (!/^[\w.-]+\.enc$/.test(name)) throw new Error("Versão inválida.");
+  const remote = await fetchRemote(`history/${name}`);
+  if (!remote) throw new Error("Essa versão não existe mais.");
+  let dump: Dump;
+  try {
+    dump = await unseal(state.key, remote.bytes);
+  } catch {
+    throw new Error("Essa versão foi gravada com outra frase-senha e não abre com a atual.");
+  }
+  const now = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-antes-de-restaurar-${p(now.getHours())}${p(now.getMinutes())}`;
+  const current = await seal(state.key, state.saved);
+  const res = await fetch(`${API}/repos/${DATA_REPO}/contents/history/${stamp}.enc`, {
+    method: "PUT",
+    headers: headers({ "content-type": "application/json", accept: "application/vnd.github+json" }),
+    body: JSON.stringify({ message: "Cópia antes de restaurar", content: toBase64(current), branch: BRANCH }),
+  });
+  if (!res.ok) throw new Error(`O GitHub respondeu ${res.status} ao guardar a versão atual. Nada foi restaurado.`);
+  // A gravação acima mudou o branch, não o cfo.enc: o sha do arquivo continua o mesmo.
+  await apply(async (db) => {
+    await restoreDb(db, tables, dump);
+    return null;
+  });
+  return { txs: dump.tables.ledger_transaction?.length ?? 0 };
+}
 
 /**
  * Substitui o cofre pelo backup do banco local (npm run vault -- backup). Serve para trazer ajustes

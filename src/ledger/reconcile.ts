@@ -217,6 +217,13 @@ export function reconcile(
       }
     }
     for (const [n, c] of seen) if (c >= 2) selfNames.push(n);
+    // O que você já marcou como transferência entre suas contas ensina quem é você.
+    for (const t of work) {
+      // Só a saída: na entrada o nome é de quem mandou, que pode ser outra pessoa.
+      if (!t.kindLocked || t.kind !== "transfer_internal" || t.removedAt || t.amount >= 0n) continue;
+      const n = counterparty(t.description);
+      if (n) selfNames.push(n);
+    }
   }
   const isSelf = (n: string) => selfNames.some((s) => shareWord(s, n));
   const plausiblePair = (x: Tx, y: Tx) => {
@@ -231,7 +238,17 @@ export function reconcile(
     const ins = byAbs((t) => free(t) && t.amount > 0n);
     const candsFor = (t: Tx, pool: Tx[]) =>
       pool.filter((p) => p.accountId !== t.accountId && free(p) && Math.abs(diffDays(p.date, t.date)) <= o.transferWindowDays && plausiblePair(t, p));
-    const bestFor = (t: Tx, pool: Tx[]) => pickClosest(candsFor(t, pool), (p) => Math.abs(diffDays(p.date, t.date)));
+    // Força do par pela saída: nome seu (ou igual ao da entrada) vale mais que saída sem nome, que
+    // vale mais que saída para outro nome. Desempata dois Pix iguais no mesmo dia quando só um foi
+    // para você; a distância em dias continua mandando.
+    const strength = (x: Tx, y: Tx) => {
+      const [out, inn] = x.amount < 0n ? [x, y] : [y, x];
+      const no = counterparty(out.description);
+      if (!no) return 1;
+      const ni = counterparty(inn.description);
+      return isSelf(no) || (ni !== null && shareWord(no, ni)) ? 0 : 2;
+    };
+    const bestFor = (t: Tx, pool: Tx[]) => pickClosest(candsFor(t, pool), (p) => Math.abs(diffDays(p.date, t.date)) * 3 + strength(t, p));
 
     for (const [key, outList] of outs) {
       const inList = ins.get(key);

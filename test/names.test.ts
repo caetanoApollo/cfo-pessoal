@@ -16,7 +16,7 @@ describe("CNPJ", () => {
     const ok = async () => new Response(JSON.stringify({ nome_fantasia: "MC DONALDS", razao_social: "ARCOS DOURADOS" }), { status: 200 });
     expect(await lookupCnpj("42591651000143", ok)).toMatchObject({ fantasia: "MC DONALDS", razao: "ARCOS DOURADOS" });
     expect(await lookupCnpj("42591651000143", async () => new Response("", { status: 404 }))).toMatchObject({ fantasia: null });
-    expect(await lookupCnpj("42591651000143", async () => new Response("", { status: 500 }))).toBeNull();
+    expect(await lookupCnpj("42591651000143", async () => new Response("", { status: 500 }))).toEqual({ failed: "500" });
   });
 });
 
@@ -27,5 +27,34 @@ describe("nome na tela", () => {
     expect(displayName({ ...t, merchantName: "McDonald's" })).toBe("McDonald's");
     expect(displayName(t, {}, { "42591651000143": "MC DONALDS" })).toBe("MC Donalds");
     expect(displayName(t, { [nameKey(t)]: "McDonald's do centro" }, { "42591651000143": "MC DONALDS" })).toBe("McDonald's do centro");
+  });
+});
+
+describe("resolveCnpjNames com falhas", async () => {
+  const { openDb } = await import("../src/db/db.js");
+  const { resolveCnpjNames, retryAfterMs } = await import("../src/ingest/cnpj.js");
+  const repo = await import("../src/db/repo.js");
+  it("espera depois de falhar e não repete a consulta no sync seguinte", async () => {
+    const db = await openDb(undefined, "");
+    await db.query("INSERT INTO institution (id, name) VALUES ('i','Banco')");
+    await db.query("INSERT INTO connection (id, institution_id, pluggy_item_id, status) VALUES ('c','i','c','UPDATED')");
+    await db.query("INSERT INTO account (id, connection_id, type, name) VALUES ('a','c','checking','Conta')");
+    await db.query(
+      "INSERT INTO ledger_transaction (id, account_id, external_id, date, amount_cents, raw_description, kind) VALUES ('t','a','t','2026-12-01',-1000,'PIX 42.591.651/0001-43 LOJA','expense')",
+    );
+    let calls = 0;
+    const fail = async () => (calls++, new Response("", { status: 403 }));
+    const t0 = new Date("2026-12-06T10:00:00Z");
+    const r1 = await resolveCnpjNames(db, { fetch: fail, now: t0, sleep: async () => {} });
+    expect(r1.failed).toEqual({ "403": 1 });
+    const r2 = await resolveCnpjNames(db, { fetch: fail, now: new Date(t0.getTime() + 3_600_000), sleep: async () => {} });
+    expect(r2.looked).toBe(0);
+    expect(r2.waiting).toBe(1);
+    const ok = async () => Response.json({ nome_fantasia: "LOJA EXEMPLO", razao_social: "EXEMPLO LTDA" });
+    const r3 = await resolveCnpjNames(db, { fetch: ok, now: new Date(t0.getTime() + retryAfterMs(1)), sleep: async () => {} });
+    expect(r3.found).toBe(1);
+    expect(calls).toBe(1);
+    expect(await repo.getSetting(db, "cnpj_failures")).toEqual({});
+    await db.close();
   });
 });

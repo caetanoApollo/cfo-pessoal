@@ -197,12 +197,14 @@ export async function setSetting(db: Db, key: string, value: unknown) {
   );
 }
 
-export async function recordSyncRun(db: Db, startedAt: string, ok: boolean, report: unknown) {
+export async function recordSyncRun(db: Db, startedAt: string, ok: boolean, report: unknown, keep = 200) {
   await db.query("INSERT INTO sync_run (started_at, finished_at, ok, report) VALUES ($1, now(), $2, $3)", [
     startedAt,
     ok,
     JSON.stringify(report, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
   ]);
+  // Um sync por hora: guarda pouco mais de uma semana, o cofre não cresce sem fim.
+  await db.query("DELETE FROM sync_run WHERE id NOT IN (SELECT id FROM sync_run ORDER BY started_at DESC LIMIT $1)", [keep]);
 }
 
 /**

@@ -23,6 +23,7 @@
     "src",
     "scripts",
     "test",
+    "e2e",
     "web",
     "vite.config.ts",
     "vitest.config.ts"

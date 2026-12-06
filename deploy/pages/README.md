@@ -6,7 +6,7 @@ custo. Como funciona:
 | Peça | Onde | O que faz |
 |---|---|---|
 | App (HTML e JS) | GitHub Pages | publicado pelo workflow Pages a cada push no `main` |
-| Seus dados | arquivo `cfo.enc` no branch `cfo-data` | banco inteiro criptografado (AES-256-GCM, chave derivada da frase-senha com PBKDF2, 600 mil iterações) |
+| Seus dados | arquivo `cfo.enc` no branch `cfo-data` (deste repositório ou de um privado, seção 9) | banco inteiro criptografado (AES-256-GCM, chave derivada da frase-senha com PBKDF2, 600 mil iterações) |
 | Sync | workflow Sync, a cada hora | abre o cofre com a frase-senha (secret), lê o MeuPluggy, grava de volta |
 | Edições | o próprio navegador | roda o banco na página (PGlite), aplica a edição e grava no repositório com o seu token |
 
@@ -115,9 +115,37 @@ então não há secret novo para criar. O log público do Actions mostra só qua
 O GitHub atrasa crons agendados quando está ocupado, às vezes em mais de uma hora, e o MeuPluggy lê os
 bancos uma vez por dia: os avisos de gasto chegam com esse atraso.
 
+## 9. Dados num repositório privado (recomendado)
+
+Com o cofre no repositório público, qualquer pessoa pode baixar o `cfo.enc` e tentar adivinhar a
+frase-senha no próprio computador. Num repositório privado ninguém além de você consegue baixar.
+
+1. Crie um repositório privado vazio, por exemplo `SEU_USUARIO/cfo-dados`.
+2. Crie um token fine-grained (github.com, Settings, Developer settings, Fine-grained tokens) só para
+   esse repositório, com Contents: Read and write. No repositório público, em Settings, Environments,
+   github-pages, Environment secrets, crie `CFO_DATA_TOKEN` com ele.
+3. No repositório público, Settings, Secrets and variables, Actions, aba Variables, crie a variável
+   `CFO_DATA_REPO` com `SEU_USUARIO/cfo-dados`.
+4. O token do app (seção 7) passa a precisar dos dois repositórios: edite o token e inclua o
+   `cfo-dados`, com Contents: Read and write (o Actions: Read and write continua no público).
+5. Rode o workflow Pages (para o app saber do repositório novo) e depois o Sync. Na primeira vez o
+   Sync leva o cofre e as versões do branch `cfo-data` do público para o privado.
+6. Abra o app. Ele pede a frase-senha e o token juntos uma vez neste aparelho; depois abre sozinho.
+7. Conferido que o app abre com os dados, apague o branch `cfo-data` do repositório público
+   (Code, Branches, lixeira ao lado de `cfo-data`). Cópias antigas que o GitHub ainda guarde por um
+   tempo continuam protegidas pela frase-senha; se quiser cortar esse risco também, troque a
+   frase-senha (secret `CFO_PASSPHRASE` e `npm run vault -- export` com a nova).
+
+## 10. Versões anteriores
+
+O Sync guarda a primeira versão de cada dia em `history/AAAA-MM-DD.enc`, no mesmo branch, por 30
+dias. No app, Cofre, Versões anteriores, Restaurar: antes de restaurar, a versão atual é guardada
+como `AAAA-MM-DD-antes-de-restaurar-HHMM.enc`, para a restauração também poder ser desfeita.
+Restaurar precisa do token.
+
 ## Como as gravações não se atropelam
 
-O branch `cfo-data` guarda um único commit com o `cfo.enc`. O navegador só grava se o arquivo ainda
+O branch `cfo-data` guarda um único commit com o `cfo.enc` e a pasta `history/`. O navegador só grava se o arquivo ainda
 for o que ele leu; se o sync gravou no meio, ele busca a versão nova, refaz a edição e grava de
 novo. O sync faz o mesmo ao contrário (`--force-with-lease`). O branch não acumula histórico, então
 o repositório não cresce a cada sync.

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { reconcile } from "../src/ledger/reconcile.js";
 import { ledgerBalance, monthTotals, netWorth } from "../src/ledger/metrics.js";
 import { parseCents } from "../src/domain/money.js";
-import type { CardBill } from "../src/domain/types.js";
+import type { Account, CardBill, Tx } from "../src/domain/types.js";
 import { accounts, tx } from "./helpers.js";
 
 function marchLedger() {
@@ -208,5 +208,36 @@ describe("padrões de investimento da Sicredi", () => {
     const r = reconcile(acc, [...txs, extra], [], DEFAULT_OPTIONS);
     expect(r.txs.filter((t) => t.id !== "x").every((t) => t.kind === "investment_move")).toBe(true);
     expect(r.txs.find((t) => t.id === "x")!.kind).toBe("expense");
+  });
+});
+
+describe("transferência para si mesmo sem revisão manual", () => {
+  const accs: Account[] = [
+    { id: "cc", type: "checking", name: "Conta" } as Account,
+    { id: "sv", type: "checking", name: "Outro banco" } as Account,
+  ];
+  const t = (id: string, account: string, date: string, v: string, d: string, extra: Partial<Tx> = {}): Tx =>
+    ({ id, accountId: account, date, amount: parseCents(v), description: d, kind: "unclassified", ...extra }) as Tx;
+
+  it("dois Pix iguais no mesmo dia: casa o que foi para você, o outro fica gasto", () => {
+    const r = reconcile(accs, [
+      t("a", "cc", "2026-03-10", "-100", "Transferência enviada pelo Pix|FULANO DE TAL DA SILVA"),
+      t("b", "cc", "2026-03-10", "-100", "Transferência enviada pelo Pix|MERCADO EXEMPLO"),
+      t("c", "sv", "2026-03-10", "100", "RECEBIMENTO PIX|FULANO DE TAL DA SILVA"),
+    ]);
+    expect(r.ambiguities).toEqual([]);
+    expect(r.txs.find((x) => x.id === "a")!.kind).toBe("transfer_internal");
+    expect(r.txs.find((x) => x.id === "b")!.kind).toBe("expense");
+  });
+
+  it("aprende com transferência que você já marcou", () => {
+    const r = reconcile(accs, [
+      t("old", "cc", "2026-02-01", "-50", "Transferência enviada pelo Pix|FULANO S", { kind: "transfer_internal", kindLocked: true }),
+      t("a", "cc", "2026-03-10", "-100", "Transferência enviada pelo Pix|FULANO S"),
+      t("b", "cc", "2026-03-10", "-100", "Pix sem nome"),
+      t("c", "sv", "2026-03-10", "100", "RECEBIMENTO PIX|EMPRESA QUE PAGA"),
+    ]);
+    expect(r.ambiguities).toEqual([]);
+    expect(r.txs.find((x) => x.id === "a")!.kind).toBe("transfer_internal");
   });
 });

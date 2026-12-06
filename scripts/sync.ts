@@ -50,8 +50,8 @@ try {
   for (const w of r.warnings) console.log(`Aviso: ${w}`);
   if (process.env.CNPJ_LOOKUP !== "0") {
     const n = await resolveCnpjNames(db);
-    if (n.looked)
-      console.log(`Nomes fantasia: ${n.looked} CNPJs consultados na BrasilAPI, ${n.found} com nome${n.pending ? `, ${n.pending} ficam para o próximo sync` : ""}.`);
+    if (n.looked || n.waiting)
+      console.log(`Nomes fantasia: ${n.looked} consultados, ${n.found} com nome, falhas ${JSON.stringify(n.failed)}, ${n.waiting} esperando nova tentativa.`);
   }
   if (r.items.some((i) => !i.ok)) process.exitCode = 2;
 } finally {

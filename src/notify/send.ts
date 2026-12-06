@@ -44,7 +44,7 @@ export async function sendPushes(db: Db, opts: { subject: string; now?: Date; se
   if (!subs.length || !vapid) return empty;
   const now = opts.now ?? new Date();
   const d = buildDashboard(await loadLedgerData(db, now));
-  const { notes, state } = planNotes(d, await loadPrefs(db), await loadPushState(db), hourIn(now));
+  const { notes, state } = planNotes(d, await loadPrefs(db), await loadPushState(db), hourIn(now), now);
   const r: SendResult = { ...empty, notes: notes.length };
   const dead = new Set<string>();
   const send = opts.send ?? defaultSender;

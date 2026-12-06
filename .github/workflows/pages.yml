@@ -27,9 +27,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Modo Pages de ponta a ponta num Chromium, com o GitHub simulado: abrir o cofre, gravar
+      # edição com conflito, restaurar versão, repositório privado.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
       - name: Build
         env:
           VITE_CFO_REPO: ${{ github.repository }}
+          VITE_CFO_DATA_REPO: ${{ vars.CFO_DATA_REPO }}
           VITE_CFO_WORKFLOW_REF: ${{ github.event.repository.default_branch }}
         run: npm run build
       - uses: actions/configure-pages@v5

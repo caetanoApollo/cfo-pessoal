@@ -1,4 +1,5 @@
-# Sincroniza com o MeuPluggy a cada hora e grava o cofre criptografado no branch cfo-data.
+# Sincroniza com o MeuPluggy a cada hora e grava o cofre criptografado no branch cfo-data (deste
+# repositório, ou do repositório privado em vars.CFO_DATA_REPO).
 # O repositório é público: este log também. O script só imprime contagens.
 name: Sync
 
@@ -51,4 +52,7 @@ jobs:
           PLUGGY_CLIENT_SECRET: ${{ secrets.PLUGGY_CLIENT_SECRET }}
           PLUGGY_ITEM_IDS: ${{ secrets.PLUGGY_ITEM_IDS }}
           CFO_PASSPHRASE: ${{ secrets.CFO_PASSPHRASE }}
+          # Opcional: cofre num repositório privado (ver deploy/pages/README.md, seção 9).
+          CFO_DATA_REPO: ${{ vars.CFO_DATA_REPO }}
+          CFO_DATA_TOKEN: ${{ secrets.CFO_DATA_TOKEN }}
         run: bash deploy/pages/sync.sh

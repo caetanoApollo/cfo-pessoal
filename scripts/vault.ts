@@ -92,7 +92,9 @@ if (cmd === "sync") {
   console.log(`Bancos lidos: ${r.items.length - failed} de ${r.items.length}. Lançamentos: ${r.inserted} novos, ${r.updated} atualizados, ${r.markedRemoved} removidos na origem.`);
   if (process.env.CNPJ_LOOKUP !== "0") {
     const n = await resolveCnpjNames(db);
-    if (n.looked) console.log(`Nomes fantasia consultados: ${n.looked}.`);
+    // Só contagens e códigos HTTP: o log é público.
+    const why = Object.entries(n.failed).map(([k, v]) => `${v} com ${k}`).join(", ");
+    if (n.looked) console.log(`Nomes fantasia: ${n.looked} consultados, ${n.found} com nome${why ? `, falhas: ${why}` : ""}${n.waiting ? `, ${n.waiting} esperando nova tentativa` : ""}.`);
   }
   if (process.env.PUSH !== "0") {
     try {
