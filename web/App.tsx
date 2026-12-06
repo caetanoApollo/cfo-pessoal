@@ -9,6 +9,7 @@ import { Transactions } from "./screens/Transactions";
 import { Analysis } from "./screens/Analysis";
 import { Plan } from "./screens/Plan";
 import { Health } from "./screens/Health";
+import { MonthClose } from "./screens/MonthClose";
 import { Worth } from "./screens/Worth";
 import { Investments } from "./screens/Investments";
 import { Assistant } from "./screens/Assistant";
@@ -17,6 +18,7 @@ import { useLive } from "./live";
 import { humanize, needsAction } from "./text";
 import { THEME_LABEL, useTheme } from "./theme";
 import { lockDue, watchLock } from "./lock";
+import { badgeCount } from "../src/notify/plan";
 import { autoUnlock, isOpen, lock as vaultLock, ledger as vaultLedger, refresh as vaultFetch, syncNow as vaultSync, vaultMode } from "./vault";
 import { PullIndicator, usePullToRefresh } from "./pullToRefresh";
 import { Unlock, VaultPanel } from "./components/VaultUI";
@@ -26,7 +28,7 @@ const BELL_ICON = "M6 16.5 V11 A6 6 0 0 1 18 11 V16.5 L19.5 18 H4.5 Z M10 20.5 A
 const MORE_ICON = "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01";
 const AI_ICON = "M12 3.5 L13.6 8.4 L18.5 10 L13.6 11.6 L12 16.5 L10.4 11.6 L5.5 10 L10.4 8.4 Z M18.5 15 L19.2 17 L21 17.6 L19.2 18.3 L18.5 20.2 L17.8 18.3 L16 17.6 L17.8 17 Z";
 
-export type Route = "inicio" | "transacoes" | "analise" | "planejar" | "investimentos" | "patrimonio" | "assistente" | "saude";
+export type Route = "inicio" | "transacoes" | "analise" | "planejar" | "investimentos" | "patrimonio" | "assistente" | "saude" | "fechamento";
 /** phone: false tira o item da barra de baixo no celular (o assistente vira botão no topo). */
 /** phone: false = no celular fica no painel Mais, não na barra de baixo. */
 const ROUTES: { id: Route; label: string; short?: string; icon: string; phone?: false; hint?: string }[] = [
@@ -37,11 +39,12 @@ const ROUTES: { id: Route; label: string; short?: string; icon: string; phone?: 
   { id: "investimentos", label: "Investimentos", short: "Carteira", icon: "M4 20 V13 M9.3 20 V9 M14.7 20 V11.5 M20 20 V5 M3 20 H21", phone: false, hint: "Aplicações, classes e vencimentos" },
   { id: "patrimonio", label: "Patrimônio", icon: "M4 19 L9.5 13 L13 16 L20 8 M15.5 8 H20 V12.5", phone: false, hint: "Evolução e mês a mês" },
   { id: "assistente", label: "Assistente", icon: AI_ICON, phone: false, hint: "Perguntas sobre seus gastos" },
+  { id: "fechamento", label: "Fechamento do mês", short: "Fechamento", icon: "M5 4.5 H19 V20 H5 Z M8.5 9 H15.5 M8.5 12.5 H15.5 M8.5 16 H12.5", phone: false, hint: "Resumo do último mês fechado" },
   { id: "saude", label: "Saúde dos dados", short: "Saúde", icon: "M3 12 H7.5 L10 6 L14 18 L16.5 12 H21", phone: false, hint: "Bancos, syncs e o que revisar" },
 ];
 
 function readRoute(): Route {
-  const h = location.hash.replace("#", "");
+  const h = location.hash.replace("#", "").split("?")[0]!;
   if (h === "revisar" || h === "contas") return "transacoes";
   return (ROUTES.find((r) => r.id === h)?.id ?? "inicio") as Route;
 }
@@ -108,8 +111,18 @@ async function loadFrom(path: string): Promise<Source | null> {
   return null;
 }
 
+/** Número no ícone do app instalado (iOS 16.4+ com notificações permitidas, Chrome, Edge). */
+function useAppBadge(d: Dashboard | null) {
+  useEffect(() => {
+    if (!d || !("setAppBadge" in navigator)) return;
+    const n = badgeCount(d);
+    (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  }, [d]);
+}
+
 function Shell() {
   const [src, setSrc] = useState<Source>({ kind: "loading" });
+  useAppBadge(src.kind === "ready" && !src.demo ? src.d : null);
   useEffect(() => {
     loadSource().then(setSrc);
   }, []);
@@ -383,10 +396,11 @@ function Ready({
           {route === "transacoes" && <Transactions d={d} live={canEdit} reload={reload} />}
           {route === "analise" && <Analysis d={d} />}
           {route === "planejar" && <Plan d={d} live={canEdit} reload={reload} />}
-          {route === "investimentos" && <Investments d={d} go={go} />}
-          {route === "patrimonio" && <Worth d={d} />}
+          {route === "investimentos" && <Investments d={d} go={go} live={canEdit} reload={reload} />}
+          {route === "patrimonio" && <Worth d={d} live={canEdit} reload={reload} />}
           {route === "assistente" && <Assistant d={d} live={isLive} />}
           {route === "saude" && <Health d={d} go={go} />}
+          {route === "fechamento" && <MonthClose d={d} />}
         </main>
 
         <footer className="foot">

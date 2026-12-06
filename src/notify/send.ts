@@ -8,7 +8,7 @@ import type { Db } from "../db/db.js";
 import { setSetting } from "../db/repo.js";
 import { loadLedgerData } from "../data/load.js";
 import { buildDashboard } from "../demo/pipeline.js";
-import { planNotes, type Note } from "./plan.js";
+import { badgeCount, planNotes, type Note } from "./plan.js";
 import { loadPrefs, loadPushState, loadSubs, SETTING_PUSH_STATE, SETTING_PUSH_SUBS, SETTING_PUSH_VAPID, type PushSubscriptionRecord, type VapidKeys } from "./store.js";
 import { getSetting } from "../db/repo.js";
 
@@ -46,13 +46,14 @@ export async function sendPushes(db: Db, opts: { subject: string; now?: Date; se
   const d = buildDashboard(await loadLedgerData(db, now));
   const { notes, state } = planNotes(d, await loadPrefs(db), await loadPushState(db), hourIn(now), now);
   const r: SendResult = { ...empty, notes: notes.length };
+  const count = badgeCount(d, now);
   const dead = new Set<string>();
   const send = opts.send ?? defaultSender;
   for (const n of notes)
     for (const s of subs) {
       if (dead.has(s.endpoint)) continue;
       try {
-        await send(s, JSON.stringify(n satisfies Note), vapid, opts.subject, topicOf(n.tag));
+        await send(s, JSON.stringify({ ...n, count } satisfies Note), vapid, opts.subject, topicOf(n.tag));
         r.delivered++;
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;

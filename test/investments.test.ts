@@ -82,4 +82,22 @@ describe("carteira", () => {
     expect(buildDashboard(data).data.investments).toHaveLength(1);
     await db.close();
   });
+
+  it("valor aplicado informado por você vale sobre o do banco e pode voltar", async () => {
+    const { mutationFor } = await import("../src/server/mutations.js");
+    const { costKey } = await import("../src/ledger/investmentsStore.js");
+    const db = await openDb();
+    const client = new PluggyClient("id", "secret", { fetch: fakeFetch(initialState()), sleep: async () => {} });
+    const now = new Date("2026-03-31T15:00:00-03:00");
+    await runSync({ db, client, itemIds: ["item-sic", "item-nu"], now });
+    const inv = (await loadLedgerData(db, now)).investments![0]!;
+    expect("error" in (mutationFor("/api/investments/cost", { key: costKey(inv), amount: "12,50" }) as object)).toBe(true);
+    await (mutationFor("/api/investments/cost", { key: costKey(inv), amount: "1400000" }) as (d: typeof db) => Promise<unknown>)(db);
+    const after = (await loadLedgerData(db, now)).investments![0]!;
+    expect(after).toMatchObject({ invested: 1400000n, investedManual: true, profit: null });
+    expect(profitOf(after)).toMatchObject({ value: 100025n, estimated: true });
+    await (mutationFor("/api/investments/cost", { key: costKey(inv), amount: null }) as (d: typeof db) => Promise<unknown>)(db);
+    expect((await loadLedgerData(db, now)).investments![0]!.investedManual).toBeUndefined();
+    await db.close();
+  });
 });

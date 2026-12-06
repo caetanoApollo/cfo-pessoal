@@ -40,6 +40,8 @@ export interface ProjectionInput {
   scheduled: ScheduledItem[];
   /** Gasto variável por dia (valores positivos), um item por dia, do mais antigo ao mais recente, sem recorrências. */
   variableHistory: Cents[];
+  /** Histórico mais longo, do mesmo jeito, só para a sazonalidade. Sem ele, usa variableHistory. */
+  longHistory?: Cents[];
   horizonDays: number;
 }
 
@@ -64,6 +66,68 @@ export interface Projection {
   reserve: Cents;
   /** Menor saldo projetado menos a reserva. Negativo indica reserva violada. */
   free: Cents;
+  /** Fator de sazonalidade aplicado ao gasto variável (1 = nenhum); null sem um ano de histórico. */
+  seasonal: number | null;
+}
+
+/** Um ano: o mesmo período do ano passado precisa existir. */
+export const SEASONAL_MIN_DAYS = 365;
+/**
+ * Histórico exigido: um ano e um mês. O mês a mais garante que o período do ano passado não é o
+ * começo dos dados, que costuma vir incompleto.
+ */
+export const SEASONAL_REQUIRED_DAYS = 395;
+
+/**
+ * Sazonalidade: quanto o mesmo período do ano passado gastou por dia contra a média diária dos
+ * últimos 365 dias. Dezembro com presentes, janeiro com IPVA e material escolar. Só sobe a
+ * previsão, até 1,5: um período barato no ano passado não basta para prometer folga de caixa, e a
+ * conferência no histórico mostrou a previsão mais vezes abaixo do real do que acima.
+ * null com menos de SEASONAL_REQUIRED_DAYS de histórico.
+ */
+export function seasonalFactor(history: Cents[], horizonDays: number): number | null {
+  if (history.length < SEASONAL_REQUIRED_DAYS) return null;
+  const year = history.slice(-SEASONAL_MIN_DAYS);
+  const base = Number(year.reduce((a, b) => a + b, 0n)) / SEASONAL_MIN_DAYS;
+  if (base <= 0) return null;
+  const start = history.length - SEASONAL_MIN_DAYS;
+  const window = history.slice(start, start + horizonDays);
+  const same = Number(window.reduce((a, b) => a + b, 0n)) / window.length;
+  return Math.min(1.5, Math.max(1, same / base));
+}
+
+export interface ForecastCheck {
+  /** Períodos passados conferidos (um a cada 7 dias). */
+  samples: number;
+  /** Quantos ficaram entre o otimista (P25) e o conservador (P90). */
+  inBand: number;
+  /** Realizado dividido pela previsão realista: 10% dos períodos abaixo de low, 10% acima de high. */
+  low: number;
+  high: number;
+}
+
+/**
+ * Margem de erro medida, não suposta: refaz a previsão em datas passadas, só com o que se sabia
+ * até ali, e compara com o gasto variável que aconteceu nos dias seguintes. null sem histórico
+ * para ao menos 4 conferências.
+ */
+export function backtestVariable(history: Cents[], horizonDays: number, window = 180): ForecastCheck | null {
+  const ratios: number[] = [];
+  let inBand = 0;
+  const first = Math.max(MIN_HISTORY_DAYS, horizonDays + 14);
+  for (let cut = first; cut + horizonDays <= history.length; cut += 7) {
+    const past = history.slice(Math.max(0, cut - window), cut);
+    const actual = history.slice(cut, cut + horizonDays).reduce((a, b) => a + b, 0n);
+    const mid = forecastVariable(past, horizonDays, SCENARIO_PERCENTILE.realistic).total;
+    const lo = forecastVariable(past, horizonDays, SCENARIO_PERCENTILE.optimistic).total;
+    const hi = forecastVariable(past, horizonDays, SCENARIO_PERCENTILE.conservative).total;
+    if (actual >= lo && actual <= hi) inBand++;
+    if (mid > 0n) ratios.push(Number(actual) / Number(mid));
+  }
+  if (ratios.length < 4) return null;
+  ratios.sort((a, b) => a - b);
+  const q = (p: number) => ratios[Math.min(ratios.length - 1, Math.floor(p * (ratios.length - 1) + 0.5))]!;
+  return { samples: ratios.length, inBand, low: q(0.1), high: q(0.9) };
 }
 
 /**
@@ -97,7 +161,10 @@ function run(input: ProjectionInput, label: Projection["scenario"], p: number, i
   const items = input.scheduled.filter(
     (s) => s.date >= input.today && s.date <= end && (includeUncertainIncome || s.certain || s.amount < 0n),
   );
-  const { total: variableTotal, method } = forecastVariable(input.variableHistory, input.horizonDays, p);
+  const base = forecastVariable(input.variableHistory, input.horizonDays, p);
+  const seasonal = seasonalFactor(input.longHistory ?? input.variableHistory, input.horizonDays);
+  const method = base.method;
+  const variableTotal = seasonal === null ? base.total : (base.total * BigInt(Math.round(seasonal * 1000))) / 1000n;
   const perDay = splitEvenly(variableTotal, input.horizonDays);
 
   const days: ProjectionDay[] = [];
@@ -132,6 +199,7 @@ function run(input: ProjectionInput, label: Projection["scenario"], p: number, i
     variableMethod: method,
     reserve: input.reserve,
     free: lowest.balance - input.reserve,
+    seasonal,
   };
 }
 

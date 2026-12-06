@@ -3,6 +3,7 @@
  * seguir com dados reais: reconciliar, medir, detectar recorrências, montar a projeção.
  */
 import type { DataHealth } from "../data/health.js";
+import type { IncomeEvent } from "../ledger/income.js";
 import type { PushInfo } from "../notify/store.js";
 import { shortAccountName } from "../ledger/describe.js";
 import { guessCategory } from "../ledger/categories.js";
@@ -16,11 +17,12 @@ import { monthTotals, netWorth, type MonthTotals, type NetWorth } from "../ledge
 import { coveredByFixed, expandFixedIncomes, type FixedIncome, type OneOffIncome } from "../engines/fixedIncome.js";
 import { activeRecurrences, cashRecurrences, detectRecurrences, expandRecurrences, merchantKey, type Recurrence } from "../engines/recurrence.js";
 import { buildProjectionInput, type BuiltInput } from "../engines/inputs.js";
-import { livreParaDecidir, project, type Projection, type ScheduledItem, type Scenario } from "../engines/projection.js";
+import { backtestVariable, livreParaDecidir, project, type ForecastCheck, type Projection, type ScheduledItem, type Scenario } from "../engines/projection.js";
 import type { Account, CardBill } from "../domain/types.js";
 import type { CardCycle } from "../engines/inputs.js";
 import type { SplitPart } from "../engines/analysis.js";
 import type { Investment } from "../engines/investments.js";
+import { manualTotals, receivableScheduled, settleReceivables, type ManualItem, type Receivable } from "../ledger/manual.js";
 import { billTimeline, goalScheduled, subscriptions, type BillTimeline, type Budget, type Goal, type Subscription } from "../engines/plans.js";
 
 /** Tudo que o pipeline precisa, venha da demo ou do banco sincronizado com o MeuPluggy. */
@@ -62,6 +64,12 @@ export interface LedgerData {
   /** Aplicações lidas no último sync de cada banco e o total da carteira em cada dia lido. */
   investments?: Investment[];
   investmentHistory?: { date: ISODate; total: Cents }[];
+  /** Proventos lidos dos movimentos das aplicações. */
+  income?: IncomeEvent[];
+  /** Bens e dívidas fora do Open Finance, informados à mão. */
+  manual?: ManualItem[];
+  /** Contas a receber registradas por você. */
+  receivables?: Receivable[];
   /** Receitas avulsas (npm run config -- avulsa). */
   oneOffIncomes: OneOffIncome[];
   /** Notificações no celular: chave pública, aparelhos inscritos e preferências. */
@@ -87,6 +95,10 @@ export interface Dashboard {
   /** Nome curto de cada conta para a tela ("Sicredi conta", "Cartão Sicredi", "Nubank"). */
   accountNames: Record<string, string>;
   scenarios: Record<Scenario, Projection>;
+  /** Quanto a previsão de gasto variável errou no passado (null sem histórico suficiente). */
+  forecastCheck: ForecastCheck | null;
+  /** Contas a receber com a baixa automática aplicada. */
+  receivables: Receivable[];
   upcoming: ScheduledItem[];
   lowest15: { date: ISODate; balance: Cents };
   topMerchants: { label: string; total: Cents; count: number }[];
@@ -108,12 +120,22 @@ export function buildDashboard(data: LedgerData): Dashboard {
   const balances: Record<string, Cents> = { ...data.opening };
   for (const t of txs) if (!t.removedAt) balances[t.accountId] = (balances[t.accountId] ?? 0n) + t.amount;
   const balanceInputs = data.accounts.map((a) => ({ accountId: a.id, balance: balances[a.id] ?? 0n }));
-  const worth = netWorth(data.accounts, balanceInputs);
+  const manual = data.manual ?? [];
+  const worth = netWorth(
+    data.accounts,
+    balanceInputs,
+    manual.filter((m) => m.side === "asset"),
+    manual.filter((m) => m.side === "liability"),
+  );
+  // Lançamentos manuais não têm histórico: entram com o valor de hoje em toda a curva, para não
+  // aparecer um salto no dia em que foram anotados.
+  const manualNet = manualTotals(manual).net;
+  const receivables = settleReceivables(data.receivables ?? [], txs, data.accounts);
 
   // Curva de patrimônio líquido: saldo de cada conta reconstruído dia a dia pelo ledger.
   const byDay = new Map<ISODate, Cents>();
   for (const t of txs) if (!t.removedAt) byDay.set(t.date, (byDay.get(t.date) ?? 0n) + t.amount);
-  let running = Object.values(data.opening).reduce((s, v) => s + v, 0n);
+  let running = Object.values(data.opening).reduce((s, v) => s + v, 0n) + manualNet;
   const worthSeries = eachDay(data.openingDate, addDays(data.today, -1)).map((date) => {
     running += byDay.get(date) ?? 0n;
     return { date, net: running };
@@ -136,6 +158,7 @@ export function buildDashboard(data: LedgerData): Dashboard {
     ...expandFixedIncomes(data.fixedIncomes, txs, data.today, addDays(data.today, PROJECTION_HORIZON), data.oneOffIncomes),
     // Contribuições das metas: o Livre já desconta o que você combinou de guardar.
     ...goalScheduled(data.goals ?? [], data.today, addDays(data.today, PROJECTION_HORIZON)),
+    ...receivableScheduled(receivables, data.today, addDays(data.today, PROJECTION_HORIZON)),
   ];
 
   const built = buildProjectionInput({
@@ -232,6 +255,7 @@ export function buildDashboard(data: LedgerData): Dashboard {
     balances,
     worth,
     worthSeries,
+    receivables,
     months,
     recurrences,
     confirmedRecurrences,
@@ -249,6 +273,7 @@ export function buildDashboard(data: LedgerData): Dashboard {
       ]),
     ),
     scenarios,
+    forecastCheck: backtestVariable(built.input.longHistory ?? built.input.variableHistory, PROJECTION_HORIZON),
     upcoming,
     lowest15: { date: lowest15.date, balance: lowest15.balance },
     topMerchants,

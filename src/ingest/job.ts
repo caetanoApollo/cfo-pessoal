@@ -14,6 +14,7 @@ import { SETTING_CONSENT } from "../data/health.js";
 import { supersededConnections } from "../data/supersede.js";
 import { reconcile } from "../ledger/reconcile.js";
 import { saveItemInvestments } from "../ledger/investmentsStore.js";
+import { incomeEventsFrom, saveIncome, SETTING_INCOME_CHECKED, type IncomeEvent } from "../ledger/income.js";
 import type { Investment } from "../engines/investments.js";
 import { mergeSync, type SyncWindow } from "./sync.js";
 import { normalizeAccount, normalizeBalance, normalizeBill, normalizeInvestment, normalizeTransaction, pluggyDate, type PluggyClient, type PluggyAccount, type PluggyItem } from "./pluggy.js";
@@ -71,6 +72,8 @@ interface Fetched {
   invBalance: Cents | null;
   invCount: number;
   investments: Investment[] | null;
+  /** Proventos lidos agora (null quando não foi dia de ler). */
+  income: IncomeEvent[] | null;
   report: ItemReport;
 }
 
@@ -138,6 +141,7 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
   const warnings: string[] = [];
 
   const existing = await repo.loadTxs(o.db);
+  const incomeChecked = { ...((await repo.getSetting<Record<string, string>>(o.db, SETTING_INCOME_CHECKED)) ?? {}) };
   const lastDateByAccount = new Map<string, ISODate>();
   for (const t of existing) if (!lastDateByAccount.has(t.accountId) || t.date > lastDateByAccount.get(t.accountId)!) lastDateByAccount.set(t.accountId, t.date);
 
@@ -156,7 +160,7 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
       warnings.push(...consentWarnings(item, report.institution, now));
       if (!healthy) warnings.push(`${report.institution}: conexão em ${item.status}${item.error ? ` (${item.error.code})` : ""}. Dados lidos, mas nenhuma transação será marcada como removida.`);
 
-      const f: Fetched = { item, accounts: [], txs: [], raw: new Map(), bills: [], windows: [], invBalance: null, invCount: 0, investments: null, report };
+      const f: Fetched = { item, accounts: [], txs: [], raw: new Map(), bills: [], windows: [], invBalance: null, invCount: 0, investments: null, income: null, report };
       for (const pa of pluggyAccounts) {
         const acc = normalizeAccount(pa);
         f.accounts.push({
@@ -220,6 +224,24 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
       report.investments = active.length;
       if (active.length) f.invBalance = active.reduce((s, i) => s + centsFromNumber(i.balance), 0n);
 
+      // Proventos: uma leitura por dia por banco (uma chamada por aplicação). Falha aqui não
+      // derruba o sync; só fica para a próxima.
+      if (invOk && f.investments?.length && incomeChecked[itemId] !== today) {
+        const events: IncomeEvent[] = [];
+        let failed = 0;
+        for (const i of f.investments) {
+          try {
+            events.push(...incomeEventsFrom(i, await o.client.investmentTransactions(i.id)));
+          } catch {
+            failed++;
+          }
+        }
+        if (failed) warnings.push(`${report.institution}: proventos de ${failed} aplicação(ões) não foram lidos; tenta de novo no próximo sync.`);
+        else f.income = events;
+        if (!failed) incomeChecked[itemId] = today;
+        else if (events.length) f.income = events;
+      }
+
       report.accounts = f.accounts.length;
       report.ok = true;
       fetched.push(f);
@@ -255,7 +277,10 @@ export async function runSync(o: SyncOptions): Promise<SyncReport> {
         await repo.upsertSnapshot(db, invId, today, f.invBalance);
       }
       if (f.investments) await saveItemInvestments(db, f.item.id, f.investments, today);
+      if (f.income) await saveIncome(db, f.income);
     }
+
+    await repo.setSetting(db, SETTING_INCOME_CHECKED, incomeChecked);
 
     // Validade da autorização de cada item, para a tela Saúde dos dados e o alerta de renovação.
     if (fetched.length) {

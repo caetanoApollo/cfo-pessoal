@@ -2,7 +2,11 @@ import { useMemo, useState } from "react";
 import type { Dashboard } from "../../src/demo/pipeline";
 import { CLASS_LABEL, classOf, portfolio, profitOf, rateLabel, subtypeLabel, type Investment, type InvestmentClass } from "../../src/engines/investments";
 import { WorthChart } from "../components/charts";
-import { dayMonth } from "../format";
+import { Columns } from "../components/spend-charts";
+import { passiveIncome } from "../../src/ledger/income";
+import { dayMonth, monthLabel, parseBRLInput } from "../format";
+import { postJSON } from "../api";
+import { costKey } from "../../src/ledger/investmentsStore";
 import { M, usePrivacy } from "../privacy";
 
 /** Cor de cada classe: uma família por tipo de risco, para a barra de alocação ler de relance. */
@@ -23,7 +27,7 @@ const pct = (v: number, digits = 1) => `${(v * 100).toLocaleString("pt-BR", { ma
 const fmtDate = (d: string) => `${dayMonth(d)} ${d.slice(0, 4)}`;
 const num = (v: number, max = 8) => v.toLocaleString("pt-BR", { maximumFractionDigits: max });
 
-export function Investments({ d, go }: { d: Dashboard; go: (r: "assistente") => void }) {
+export function Investments({ d, go, live = false, reload }: { d: Dashboard; go: (r: "assistente") => void; live?: boolean; reload?: () => Promise<void> }) {
   const list = d.data.investments ?? [];
   const p = useMemo(() => portfolio(list, d.data.today), [list, d.data.today]);
   const [filter, setFilter] = useState<InvestmentClass | "all">("all");
@@ -118,6 +122,8 @@ export function Investments({ d, go }: { d: Dashboard; go: (r: "assistente") => 
         {p.invested === null && <p className="support">O banco não informa quanto foi aplicado nem o lucro de cada aplicação (o Open Finance costuma não informar), então aqui aparece só o valor de hoje.</p>}
       </article>
 
+      <Income d={d} />
+
       <div className="two wide-left">
         <article className="card">
           <h2>Evolução da carteira</h2>
@@ -185,7 +191,7 @@ export function Investments({ d, go }: { d: Dashboard; go: (r: "assistente") => 
           </div>
           <ul className="inv-list">
             {c.items.map((i) => (
-              <Holding key={i.id} i={i} total={p.total} open={open === i.id} toggle={() => setOpen(open === i.id ? null : i.id)} />
+              <Holding key={i.id} i={i} total={p.total} open={open === i.id} toggle={() => setOpen(open === i.id ? null : i.id)} live={live} reload={reload} />
             ))}
           </ul>
         </article>
@@ -199,7 +205,60 @@ export function Investments({ d, go }: { d: Dashboard; go: (r: "assistente") => 
   );
 }
 
-function Holding({ i, total, open, toggle }: { i: Investment; total: bigint; open: boolean; toggle: () => void }) {
+/** Quanto você aplicou: informado na tela quando o banco não informa (Open Finance costuma não informar). */
+function CostEdit({ i, reload }: { i: Investment; reload?: () => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (amount: bigint | null) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await postJSON("./api/investments/cost", { key: costKey(i), amount: amount === null ? null : amount.toString() });
+      await reload?.();
+      setEditing(false);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  if (!editing)
+    return (
+      <div className="inv-cost">
+        <button className="btn-link inline" onClick={() => setEditing(true)}>
+          {i.invested === null ? "Informar quanto aplicou" : "Corrigir valor aplicado"}
+        </button>
+        {i.investedManual && (
+          <button className="btn-link inline" disabled={busy} onClick={() => save(null)}>
+            Voltar ao do banco
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <form
+      className="inv-cost"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const v = parseBRLInput(value);
+        if (v === null || v <= 0n) return setErr("Valor inválido.");
+        void save(v);
+      }}
+    >
+      <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Total aplicado, ex.: 5.000,00" aria-label="Total aplicado" autoFocus />
+      <button className="btn-primary" type="submit" disabled={busy}>
+        {busy ? "Salvando…" : "Salvar"}
+      </button>
+      <button className="btn-quiet" type="button" onClick={() => setEditing(false)}>
+        Cancelar
+      </button>
+      {err && <small className="bad">{err}</small>}
+    </form>
+  );
+}
+
+function Holding({ i, total, open, toggle, live, reload }: { i: Investment; total: bigint; open: boolean; toggle: () => void; live: boolean; reload?: () => Promise<void> }) {
   const { hidden } = usePrivacy();
   const r = rateLabel(i);
   const pr = profitOf(i);
@@ -232,12 +291,13 @@ function Holding({ i, total, open, toggle }: { i: Investment; total: bigint; ope
         <dl className="inv-detail">
           {i.invested !== null && (
             <div>
-              <dt>Aplicado</dt>
+              <dt>Aplicado{i.investedManual ? " (informado por você)" : ""}</dt>
               <dd>
                 <M v={i.invested} />
               </dd>
             </div>
           )}
+          {live && <CostEdit i={i} reload={reload} />}
           {pr && (
             <div>
               <dt>Resultado{pr.estimated ? " (valor hoje menos aplicado)" : ""}</dt>
@@ -333,5 +393,45 @@ function Holding({ i, total, open, toggle }: { i: Investment; total: bigint; ope
         </dl>
       )}
     </li>
+  );
+}
+
+/** Proventos: dividendos, JCP, rendimento de FII e cupons que a Pluggy informa nos movimentos. */
+function Income({ d }: { d: Dashboard }) {
+  const events = d.data.income ?? [];
+  const pi = useMemo(() => passiveIncome(events, d.data.investments ?? [], d.data.today), [events, d.data.investments, d.data.today]);
+  return (
+    <article className="card" aria-labelledby="prov-h">
+      <h2 id="prov-h">Proventos</h2>
+      {pi.last12 === 0n ? (
+        <p className="support">
+          Nenhum provento nos últimos 12 meses nos dados da Pluggy. Dividendos, JCP, rendimentos de FII e cupons aparecem aqui quando o banco ou a corretora informar
+          nos movimentos das aplicações (lidos uma vez por dia).
+        </p>
+      ) : (
+        <>
+          <p className="lead small">
+            <M v={pi.last12} /> em 12 meses, média de <M v={pi.perMonth} /> por mês
+            {pi.yieldOnCost !== null && <> · yield on cost {(pi.yieldOnCost * 100).toFixed(2).replace(".", ",")}%</>}.
+          </p>
+          <Columns
+            items={pi.months.map((m) => ({ key: m.month, label: monthLabel(m.month).split(" ")[0]!, value: m.total, on: m.month === d.data.today.slice(0, 7) }))}
+            height={110}
+            valueOnAll
+          />
+          {pi.yieldOnCost === null && <p className="support">Yield on cost aparece quando todas as aplicações que pagaram tiverem o valor aplicado (do banco ou informado por você).</p>}
+          <ul className="kv">
+            {pi.byAsset.map((a) => (
+              <li key={a.code ?? a.name}>
+                <span>
+                  {a.code && <span className="ticker">{a.code}</span>} {a.name}
+                </span>
+                <M v={a.total} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </article>
   );
 }

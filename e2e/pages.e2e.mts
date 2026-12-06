@@ -178,6 +178,34 @@ async function run(mode: "pub" | "priv", vault: Buffer) {
   await p.waitForSelector("#reserva");
   check(saved && /500/.test(await p.locator("#reserva").innerText()), "restaurar versão guarda a atual e volta os dados");
 
+  // Conta a receber criada pela tela, gravada no cofre.
+  await p.click('[aria-labelledby="recv-h"] button:has-text("Nova conta")');
+  await p.fill('[aria-labelledby="recv-h"] input[placeholder^="Site"]', "Teste e2e a receber");
+  await p.fill('[aria-labelledby="recv-h"] input[placeholder="1.500"]', "777");
+  await p.click('[aria-labelledby="recv-h"] button:has-text("Registrar")');
+  await p.waitForSelector('[aria-labelledby="recv-h"] .goal-name:has-text("Teste e2e a receber")', { timeout: 30_000 });
+  check(true, "conta a receber registrada pela tela");
+
+  // Bem fora do banco entra no patrimônio.
+  await p.goto(`${site.url}#patrimonio`);
+  await p.waitForSelector("#manual-h");
+  await p.click('[aria-labelledby="manual-h"] button:has-text("Adicionar")');
+  await p.fill('[aria-labelledby="manual-h"] input[placeholder^="Fiesta"]', "Carro e2e");
+  await p.fill('[aria-labelledby="manual-h"] input[placeholder="30.000"]', "30000");
+  await p.click('[aria-labelledby="manual-h"] button[type=submit]');
+  await p.waitForSelector('[aria-labelledby="manual-h"] li:has-text("Carro e2e")', { timeout: 30_000 });
+  check(/Bens fora do banco/.test(await p.locator("main.screen").innerText()), "bem fora do banco aparece na composição do patrimônio");
+  // Capturas no tamanho do iPhone, só quando pedidas (dados falsos do teste).
+  if (process.env.E2E_SHOTS && mode === "pub") {
+    const vp = p.viewportSize();
+    await p.setViewportSize({ width: 402, height: 874 });
+    await p.locator('[aria-labelledby="manual-h"]').screenshot({ path: `${process.env.E2E_SHOTS}/manual.png` });
+    await p.goto(`${site.url}#planejar`);
+    await p.waitForSelector("#recv-h");
+    await p.locator('[aria-labelledby="recv-h"]').screenshot({ path: `${process.env.E2E_SHOTS}/receber.png` });
+    if (vp) await p.setViewportSize(vp);
+  }
+
   for (const route of ["inicio", "transacoes", "analise", "planejar", "investimentos", "patrimonio", "saude"]) {
     await p.goto(`${site.url}#${route}`);
     await p.waitForSelector("main.screen h1");

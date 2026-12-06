@@ -11,6 +11,7 @@ import { categoryLabel } from "../ledger/categories.js";
 import { displayName } from "../ledger/names.js";
 import type { PushPrefs, PushState } from "./store.js";
 import { connectionProblem, consentDays, hoursSince } from "../data/health.js";
+import { lastClosedMonth } from "../engines/monthClose.js";
 
 /** Situações do item na Pluggy, em português. */
 export const STATUS_TEXT: Record<string, string> = {
@@ -28,6 +29,13 @@ export interface Note {
   body: string;
   /** Tela que abre ao tocar. */
   url: string;
+  /** Número no ícone do app (o que precisa da sua atenção). */
+  count?: number;
+}
+
+/** Número do ícone: o que está para revisar mais os bancos com problema. */
+export function badgeCount(d: Dashboard, now: Date = new Date()): number {
+  return d.pending.length + (d.data.health?.connections ?? []).filter((c) => connectionProblem(c, now)).length;
 }
 
 /** Hora em que o resumo do dia pode sair (horário de Brasília). */
@@ -39,6 +47,7 @@ const DUE_MIN: Cents = 5000n;
 const MAX_SEEN = 600;
 const MAX_ALERT_KEYS = 300;
 
+const MONTH_LONG = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const dm = (d: ISODate) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 const list = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} e ${xs.at(-1)}`);
@@ -102,6 +111,25 @@ export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hour
     notes.push({ tag: "cfo-resumo", title, body: [pace, dueText].filter(Boolean).join(" "), url: "./#inicio" });
   }
 
+  // Fechamento do mês anterior: a partir do dia 1, depois das 8h, uma vez por mês.
+  const closed = lastClosedMonth(today);
+  if (prefs.resumo && hourLocal >= DAILY_HOUR && state.closed !== closed && state.seen !== undefined) {
+    next.closed = closed;
+    const m = d.months.find((x) => x.month === closed);
+    // Só nos primeiros dias do mês; ligado no meio do mês, não avisa o mês passado atrasado.
+    if (m && Number(today.slice(8, 10)) <= 3) {
+      const name = MONTH_LONG[Number(closed.slice(5, 7)) - 1]!;
+      notes.push({
+        tag: "cfo-fechamento",
+        title: `${name[0]!.toUpperCase()}${name.slice(1)} fechou`,
+        body: prefs.valores
+          ? `Entrou ${formatBRL(m.income)}, gastou ${formatBRL(m.spent)}, ${m.net >= 0n ? `sobrou ${formatBRL(m.net)}` : `faltou ${formatBRL(-m.net)}`}.`
+          : "Veja o resumo do mês.",
+        url: `./#fechamento?mes=${closed}`,
+      });
+    }
+  }
+
   // Alertas, cada um uma vez só.
   if (prefs.alertas) {
     const sent = new Set(next.alerts);
@@ -151,6 +179,46 @@ export function planNotes(d: Dashboard, prefs: PushPrefs, state: PushState, hour
         body: "O último sync não conseguiu ler este item. Veja Saúde dos dados.",
         url: "./#saude",
       });
+    }
+    // Aplicação vencendo: com 7 dias e na véspera.
+    for (const i of d.data.investments ?? []) {
+      if (!i.dueDate || i.dueDate < today) continue;
+      const days = Math.round((Date.parse(i.dueDate) - Date.parse(today)) / 86_400_000);
+      if (days > 7) continue;
+      const step = days <= 1 ? 1 : 7;
+      alert(`venc:${i.id}:${i.dueDate}:${step}`, {
+        tag: `cfo-venc-${i.id}`.slice(0, 64),
+        title: `${i.name} vence ${days === 0 ? "hoje" : days === 1 ? "amanhã" : `em ${days} dias`}`,
+        body: prefs.valores ? `Valor hoje ${formatBRL(i.balance)}. Decida onde reaplicar.` : "Decida onde reaplicar.",
+        url: "./#investimentos",
+      });
+    }
+    // Provento novo (dos últimos 5 dias, para não avisar o histórico na primeira leitura).
+    for (const e of d.data.income ?? []) {
+      if (e.date < addDays(today, -5)) continue;
+      alert(`prov:${e.id}`, {
+        tag: `cfo-prov-${e.id}`.slice(0, 64),
+        title: `Provento de ${e.code ?? e.name}`,
+        body: prefs.valores ? `${formatBRL(e.amount)} em ${dm(e.date)}.` : `Pago em ${dm(e.date)}.`,
+        url: "./#investimentos",
+      });
+    }
+    // Conta a receber: baixa automática recente e atraso (um aviso no dia seguinte ao previsto).
+    for (const r of d.receivables ?? []) {
+      if (r.paidTxId && r.paidAt && r.paidAt >= addDays(today, -3))
+        alert(`receber:${r.id}:pago`, {
+          tag: `cfo-receber-${r.id}`.slice(0, 64),
+          title: `Recebido: ${r.name}`,
+          body: prefs.valores ? `${formatBRL(r.amount)} em ${dm(r.paidAt)}. A conta saiu da lista.` : `Em ${dm(r.paidAt)}. A conta saiu da lista.`,
+          url: "./#planejar",
+        });
+      else if (!r.paidAt && r.due < today && r.due >= addDays(today, -7))
+        alert(`receber:${r.id}:${r.due}:atraso`, {
+          tag: `cfo-receber-${r.id}`.slice(0, 64),
+          title: `Não chegou: ${r.name}`,
+          body: prefs.valores ? `${formatBRL(r.amount)} previsto para ${dm(r.due)}.` : `Previsto para ${dm(r.due)}.`,
+          url: "./#planejar",
+        });
     }
     for (const s of d.built.input.scheduled) {
       if (s.amount >= 0n || abs(s.amount) < DUE_MIN || s.date < today || s.date > addDays(today, 2)) continue;

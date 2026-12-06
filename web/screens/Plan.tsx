@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Dashboard } from "../../src/demo/pipeline";
 import { PROJECTION_HORIZON } from "../../src/demo/pipeline";
-import { SCENARIO_PERCENTILE, type Scenario } from "../../src/engines/projection";
+import { SCENARIO_PERCENTILE, SEASONAL_REQUIRED_DAYS, type Scenario } from "../../src/engines/projection";
 import { compareCashVsInstallments, simulate, type SimulationVerdict } from "../../src/engines/simulator";
 import { addDays } from "../../src/domain/dates";
 import { ProjectionChart } from "../components/charts";
@@ -11,6 +11,7 @@ import { M } from "../privacy";
 import { Bills } from "../components/plans/Bills";
 import { Budgets } from "../components/plans/Budgets";
 import { Goals } from "../components/plans/Goals";
+import { Receivables } from "../components/plans/Receivables";
 import { Reserve } from "../components/plans/Reserve";
 import { Subscriptions } from "../components/plans/Subscriptions";
 
@@ -42,6 +43,8 @@ export function Plan({ d, live, reload }: { d: Dashboard; live: boolean; reload:
         <Goals d={d} live={live} reload={reload} />
         <Budgets d={d} live={live} reload={reload} />
       </div>
+
+      <Receivables d={d} live={live} reload={reload} />
 
       <Simulator d={d} />
 
@@ -96,6 +99,7 @@ export function Plan({ d, live, reload }: { d: Dashboard; live: boolean; reload:
           Gasto variável pelo percentil das somas de {PROJECTION_HORIZON} dias do seu histórico, sem assinaturas e parcelas, que já estão na agenda. O conservador ignora
           receitas não confirmadas.
         </p>
+        <Accuracy d={d} />
       </article>
 
       <div className="two">
@@ -257,5 +261,32 @@ function Verdict({ v, cash, extra }: { v: SimulationVerdict; cash?: SimulationVe
         <p className="note">Nenhum adiamento dentro de {PROJECTION_HORIZON} dias resolve: o gasto previsto consome a folga até o fim do horizonte.</p>
       )}
     </>
+  );
+}
+
+const pctOf = (r: number) => `${Math.round(Math.abs(r - 1) * 100)}%`;
+
+/** Margem de erro medida no seu histórico e a sazonalidade, quando já há um ano de dados. */
+function Accuracy({ d }: { d: Dashboard }) {
+  const c = d.forecastCheck;
+  const seasonal = d.scenarios.realistic.seasonal;
+  const days = (d.built.input.longHistory ?? d.built.input.variableHistory).length;
+  return (
+    <p className="note">
+      {c ? (
+        <>
+          Margem de erro: refazendo a previsão em {c.samples} datas passadas, o gasto real dos {PROJECTION_HORIZON} dias seguintes caiu dentro da faixa em{" "}
+          {c.inBand} delas ({Math.round((c.inBand / c.samples) * 100)}%). Em 8 de cada 10, ficou entre {pctOf(c.low)} {c.low < 1 ? "abaixo" : "acima"} e {pctOf(c.high)}{" "}
+          {c.high < 1 ? "abaixo" : "acima"} do realista.{" "}
+        </>
+      ) : (
+        <>Margem de erro: ainda sem histórico para conferir a previsão no passado. </>
+      )}
+      {seasonal === null
+        ? `Sazonalidade: entra quando houver um ano de histórico (faltam ${Math.max(0, SEASONAL_REQUIRED_DAYS - days)} dias).`
+        : seasonal === 1
+          ? "Sazonalidade: o mesmo período do ano passado gastou na média, sem ajuste."
+          : `Sazonalidade: o mesmo período do ano passado gastou ${pctOf(seasonal)} ${seasonal > 1 ? "acima" : "abaixo"} da média do ano; a previsão foi ajustada.`}
+    </p>
   );
 }

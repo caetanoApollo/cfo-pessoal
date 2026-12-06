@@ -17,6 +17,8 @@ import * as repo from "../db/repo.js";
 import { analyzeCard } from "../engines/card.js";
 import type { LedgerData } from "../demo/pipeline.js";
 import { loadInvestmentHistory, loadInvestments } from "../ledger/investmentsStore.js";
+import { loadIncome } from "../ledger/income.js";
+import { loadManual, loadReceivables } from "../ledger/manual.js";
 
 export const SETTING_RESERVE = "reserve_cents";
 export const SETTING_CONFIRMED = "confirmed_recurrences";
@@ -60,6 +62,7 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
   const ruleKeys = new Set(categoryRules.map((r) => r.key));
   const plans = await loadPlans(db, txs);
   const investments = await loadInvestments(db);
+  const income = await loadIncome(db);
   const investmentHistory = await loadInvestmentHistory(db);
   const nameRules = (await repo.getSetting<NameRule[]>(db, SETTING_NAME_RULES)) ?? [];
   const names = Object.fromEntries(nameRules.map((r) => [r.key, r.name]));
@@ -135,6 +138,9 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
     cnpjNames,
     ...plans,
     investments,
+    income,
+    manual: await loadManual(db),
+    receivables: await loadReceivables(db),
     investmentHistory,
     fixedIncomes: ((await repo.getSetting<(Omit<FixedIncome, "amount"> & { amount: string })[]>(db, SETTING_FIXED_INCOMES)) ?? []).map((f) => ({
       ...f,

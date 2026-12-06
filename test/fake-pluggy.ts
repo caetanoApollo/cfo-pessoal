@@ -2,7 +2,7 @@
  * Pluggy falsa para testes, com respostas no formato dos tipos do pluggy-sdk 0.98.0.
  * Os dados são mutáveis para simular o que muda entre um dia e outro.
  */
-import type { PluggyAccount, PluggyBill, PluggyInvestment, PluggyItem, PluggyTransaction } from "../src/ingest/pluggy.js";
+import type { PluggyAccount, PluggyBill, PluggyInvestment, PluggyInvestmentTransaction, PluggyItem, PluggyTransaction } from "../src/ingest/pluggy.js";
 
 export interface FakeState {
   items: Record<string, PluggyItem>;
@@ -10,6 +10,8 @@ export interface FakeState {
   txs: Record<string, PluggyTransaction[]>;
   bills: Record<string, PluggyBill[]>;
   investments: Record<string, PluggyInvestment[]>;
+  /** Movimentos de cada aplicação (GET /investments/{id}/transactions). */
+  investmentTxs?: Record<string, PluggyInvestmentTransaction[]>;
   /** Respostas forçadas para um caminho, consumidas em ordem (ex.: [500, 500]). */
   failures: Record<string, number[]>;
   calls: string[];
@@ -135,6 +137,8 @@ export function fakeFetch(s: FakeState) {
     }
     if (path === "/bills") return json(page(s.bills[url.searchParams.get("accountId")!] ?? [], url, size));
     if (path === "/investments") return json(page(s.investments[url.searchParams.get("itemId")!] ?? [], url, size));
+    const it = /^\/investments\/([^/]+)\/transactions$/.exec(path);
+    if (it) return json(page(s.investmentTxs?.[decodeURIComponent(it[1]!)] ?? [], url, size));
     return json({ message: "not found" }, 404);
   };
 }

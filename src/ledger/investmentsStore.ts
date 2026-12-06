@@ -38,7 +38,32 @@ export async function saveItemInvestments(db: Db, itemId: string, list: Investme
 
 export async function loadInvestments(db: Db): Promise<Investment[]> {
   const all = (await repo.getSetting<Record<string, Stored[]>>(db, SETTING_INVESTMENTS)) ?? {};
-  return Object.values(all).flat().map(fromStored);
+  const costs = (await repo.getSetting<Record<string, string>>(db, SETTING_INVESTMENT_COST)) ?? {};
+  return Object.values(all)
+    .flat()
+    .map(fromStored)
+    .map((i) => {
+      const c = costs[costKey(i)];
+      // Valor informado por você manda; o lucro passa a ser o valor de hoje menos ele.
+      return c === undefined ? i : { ...i, invested: BigInt(c), profit: null, investedManual: true };
+    });
+}
+
+/** Quanto você aplicou em cada aplicação, quando o banco não informa. */
+export const SETTING_INVESTMENT_COST = "investment_cost";
+
+/**
+ * Chave estável da aplicação: o id da Pluggy muda quando o banco é reconectado, a instituição e o
+ * código (ou o nome) não.
+ */
+export const costKey = (i: Pick<Investment, "institution" | "code" | "isin" | "name">) => `${i.institution}|${i.isin ?? i.code ?? i.name}`;
+
+export async function setInvestmentCost(db: Db, key: string, amount: bigint | null) {
+  const costs = { ...((await repo.getSetting<Record<string, string>>(db, SETTING_INVESTMENT_COST)) ?? {}) };
+  if (amount === null) delete costs[key];
+  else costs[key] = amount.toString();
+  await repo.setSetting(db, SETTING_INVESTMENT_COST, costs);
+  return { key, amount: amount?.toString() ?? null };
 }
 
 /** Total da carteira em cada dia em que houve leitura. */

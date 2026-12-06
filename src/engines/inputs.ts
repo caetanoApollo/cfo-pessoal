@@ -5,6 +5,9 @@ import type { BalanceInput } from "../ledger/metrics.js";
 import type { ProjectionInput, ScheduledItem } from "./projection.js";
 import { closingOf } from "./card.js";
 
+/** Dias do histórico longo: um ano e um mês, para o mesmo período do ano passado existir. */
+export const LONG_HISTORY_DAYS = 400;
+
 export interface CardCycle {
   accountId: string;
   /** Vencimento da próxima fatura ainda não fechada. */
@@ -99,7 +102,9 @@ export function buildProjectionInput(a: BuildArgs): BuiltInput {
   // Fim exclusivo: o dia seguinte ao último dado conhecido, nunca depois de hoje.
   const historyEndExclusive = a.historyEnd && a.historyEnd < a.today ? addDays(a.historyEnd, 1) : a.today;
   const firstTx = a.txs.filter((t) => !t.removedAt).reduce<ISODate | null>((m, t) => (!m || t.date < m ? t.date : m), null);
-  const windowStart = addDays(historyEndExclusive, -historyDays);
+  // Histórico longo (até LONG_HISTORY_DAYS) só para sazonalidade e conferência da previsão; a
+  // previsão usa os últimos historyDays.
+  const windowStart = addDays(historyEndExclusive, -Math.max(historyDays, LONG_HISTORY_DAYS));
   const historyStart = firstTx && firstTx > windowStart ? firstTx : windowStart;
   const days = Math.max(0, diffDays(historyStart, historyEndExclusive));
   const daily: Cents[] = Array.from({ length: days }, () => 0n);
@@ -112,11 +117,13 @@ export function buildProjectionInput(a: BuildArgs): BuiltInput {
     else if (t.kind === "refund") daily[idx]! -= t.amount;
   }
   // Estorno num dia sem compra não gera gasto negativo.
-  const variableHistory = daily.map((v) => (v < 0n ? 0n : v));
+  const longHistory = daily.map((v) => (v < 0n ? 0n : v));
+  const variableHistory = longHistory.slice(-historyDays);
+  const recentStart = addDays(historyEndExclusive, -historyDays);
 
   return {
-    input: { today: a.today, liquidBalance: liquid, reserve: a.reserve, scheduled, variableHistory, horizonDays: a.horizonDays },
+    input: { today: a.today, liquidBalance: liquid, reserve: a.reserve, scheduled, variableHistory, longHistory, horizonDays: a.horizonDays },
     cardObligations,
-    historyStart,
+    historyStart: historyStart > recentStart ? historyStart : recentStart,
   };
 }

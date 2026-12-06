@@ -10,7 +10,14 @@ self.addEventListener("push", (e) => {
   } catch {
     /* aviso sem JSON: fica o texto padrão */
   }
-  e.waitUntil(self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: "./icon.svg", badge: "./icon.svg", data: { url: n.url } }));
+  // Número no ícone do app: o que precisa da sua atenção (para revisar, banco com problema).
+  const badge =
+    typeof n.count === "number" && "setAppBadge" in self.navigator
+      ? (n.count > 0 ? self.navigator.setAppBadge(n.count) : self.navigator.clearAppBadge()).catch(() => {})
+      : Promise.resolve();
+  e.waitUntil(
+    Promise.all([badge, self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: "./icon.svg", badge: "./icon.svg", data: { url: n.url } })]),
+  );
 });
 
 self.addEventListener("notificationclick", (e) => {

@@ -78,6 +78,16 @@ export interface PluggyBill {
 }
 
 /** Campos conforme docs.pluggy.ai/docs/investments; quase todos opcionais e nulos no Open Finance. */
+/** Movimento de uma aplicação. INTEREST = provento: dividendo, JCP, rendimento de FII, cupom. */
+export interface PluggyInvestmentTransaction {
+  id: string;
+  type: string;
+  movementType?: string | null;
+  date: string;
+  amount: number;
+  description?: string | null;
+}
+
 export interface PluggyInvestment {
   id: string;
   itemId: string;
@@ -280,6 +290,9 @@ export class PluggyClient {
   }
   investments(itemId: string) {
     return this.getAll<PluggyInvestment>("investments", { itemId });
+  }
+  investmentTransactions(investmentId: string) {
+    return this.getAll<PluggyInvestmentTransaction>(`investments/${encodeURIComponent(investmentId)}/transactions`);
   }
   loans(itemId: string) {
     return this.getAll<Record<string, unknown>>("loans", { itemId });

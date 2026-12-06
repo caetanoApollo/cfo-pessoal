@@ -9,6 +9,8 @@ import type { Db } from "../db/core.js";
 import { reclassify, setCategory, setName, setOneOff } from "../ledger/rebuild.js";
 import { setBudget, setGoal, setSplit, setTags } from "../ledger/plansStore.js";
 import { setSetting } from "../db/repo.js";
+import { setInvestmentCost } from "../ledger/investmentsStore.js";
+import { setManual, setReceivable } from "../ledger/manual.js";
 import { SETTING_RESERVE } from "../data/load.js";
 import { addSubscription, ensureVapid, removeSubscription, setPrefs, validSubscription, DEFAULT_PUSH_PREFS, type PushPrefs } from "../notify/store.js";
 
@@ -25,6 +27,9 @@ export const MUTATION_REASON: Record<string, string> = {
   "/api/goals": "goals",
   "/api/transactions/one-off": "gasto pontual",
   "/api/settings/reserve": "reserva",
+  "/api/investments/cost": "custo de investimento",
+  "/api/manual": "lançamento manual",
+  "/api/receivables": "conta a receber",
   "/api/notify/key": "notificações",
   "/api/notify/subscribe": "notificações",
   "/api/notify/unsubscribe": "notificações",
@@ -37,6 +42,9 @@ const ERR: Record<string, string> = {
   "/api/transactions/name": "Informe txId e name (ou null).",
   "/api/transactions/one-off": "Informe txId e oneOff (true ou false).",
   "/api/settings/reserve": "Informe amount em centavos, como texto de dígitos.",
+  "/api/investments/cost": "Informe key e amount (centavos em texto de dígitos, ou null para voltar ao do banco).",
+  "/api/manual": "Informe name, side (asset ou liability) e value em centavos, ou id e remove.",
+  "/api/receivables": "Informe name, amount em centavos, due (AAAA-MM-DD), today e payer; ou id e remove; ou id e paid (data ou null).",
   "/api/notify/subscribe": "Informe subscription (endpoint https e keys) e label.",
   "/api/notify/unsubscribe": "Informe endpoint ou id.",
   "/api/notify/prefs": "Informe gastos, resumo, alertas e valores como true ou false.",
@@ -86,6 +94,35 @@ export function mutationFor(path: string, b: Record<string, unknown>): Mutation 
         // Centavos em texto (bigint não passa por JSON); limite de R$ 100 milhões contra erro de digitação.
         return typeof b.amount === "string" && /^\d{1,11}$/.test(b.amount)
           ? async (db) => (await setSetting(db, SETTING_RESERVE, BigInt(b.amount as string).toString()), { reserve: b.amount })
+          : null;
+      case "/api/investments/cost":
+        return typeof b.key === "string" && b.key.length < 300 && (b.amount === null || (typeof b.amount === "string" && /^\d{1,11}$/.test(b.amount)))
+          ? (db) => setInvestmentCost(db, b.key as string, b.amount === null ? null : BigInt(b.amount as string))
+          : null;
+      case "/api/manual":
+        return typeof b.id === "string" && b.remove === true
+          ? (db) => setManual(db, { id: b.id as string, remove: true })
+          : typeof b.name === "string" && typeof b.side === "string" && typeof b.value === "string" && (b.id === undefined || typeof b.id === "string")
+            ? (db) => setManual(db, { id: b.id as string | undefined, name: b.name as string, side: b.side as string, value: b.value as string })
+            : null;
+      case "/api/receivables":
+        if (typeof b.id === "string" && b.remove === true) return (db) => setReceivable(db, { id: b.id as string, remove: true });
+        if (typeof b.id === "string" && (b.paid === null || typeof b.paid === "string")) return (db) => setReceivable(db, { id: b.id as string, paid: b.paid as string | null });
+        return typeof b.name === "string" &&
+          typeof b.amount === "string" &&
+          typeof b.due === "string" &&
+          typeof b.today === "string" &&
+          (b.payer === undefined || typeof b.payer === "string") &&
+          (b.id === undefined || typeof b.id === "string")
+          ? (db) =>
+              setReceivable(db, {
+                id: b.id as string | undefined,
+                name: b.name as string,
+                amount: b.amount as string,
+                due: b.due as string,
+                today: b.today as string,
+                payer: b.payer as string | undefined,
+              })
           : null;
       case "/api/notify/key":
         return async (db) => ({ publicKey: (await ensureVapid(db)).publicKey });

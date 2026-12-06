@@ -3,8 +3,12 @@ import { monthCash } from "../../src/engines/analysis";
 import { WorthChart } from "../components/charts";
 import { dayMonth, monthLabel } from "../format";
 import { M } from "../privacy";
+import { ManualEntries } from "../components/plans/ManualEntries";
+import { manualTotals } from "../../src/ledger/manual";
 
-export function Worth({ d }: { d: Dashboard }) {
+export function Worth({ d, live, reload }: { d: Dashboard; live: boolean; reload: () => Promise<void> }) {
+  const manual = manualTotals(d.data.manual ?? []);
+  const cardDebt = d.worth.liabilities - manual.liabilities;
   const first = d.worthSeries[0]!;
   const last = d.worthSeries.at(-1)!;
   const growth = last.net - first.net;
@@ -49,18 +53,30 @@ export function Worth({ d }: { d: Dashboard }) {
               <span>Investimentos</span>
               <M v={byType(["investment"])} />
             </li>
+            {manual.assets > 0n && (
+              <li>
+                <span>Bens fora do banco</span>
+                <M v={manual.assets} />
+              </li>
+            )}
             <li>
               <span>Dívida do cartão</span>
-              <M v={-d.worth.liabilities} />
+              <M v={-cardDebt} />
             </li>
+            {manual.liabilities > 0n && (
+              <li>
+                <span>Dívidas fora do banco</span>
+                <M v={-manual.liabilities} />
+              </li>
+            )}
             <li className="total-row">
               <span>Patrimônio líquido</span>
               <M v={d.worth.net} />
             </li>
           </ul>
-          <p className="note">Carro, imóvel e dívidas fora do Open Finance entram como lançamento manual.</p>
         </article>
       </div>
+      <ManualEntries d={d} live={live} reload={reload} />
       <article className="card">
         <h2>Mês a mês</h2>
         <p className="support wide-only">

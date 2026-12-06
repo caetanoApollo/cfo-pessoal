@@ -103,3 +103,33 @@ describe("simulador", () => {
     expect(() => simulate(base, [{ kind: "one_off", label: "X", date: "2026-06-03", amount: 0n }])).toThrow();
   });
 });
+
+describe("sazonalidade e margem de erro", async () => {
+  const { seasonalFactor, backtestVariable, project } = await import("../src/engines/projection.js");
+  const flat = (n: number, v = 10000n) => Array.from({ length: n }, () => v);
+
+  it("sem um ano e um mês de histórico não ajusta, e período barato não baixa a previsão", () => {
+    expect(seasonalFactor(flat(380), 30)).toBeNull();
+    const h = flat(400);
+    for (let i = 35; i < 65; i++) h[i] = 0n;
+    expect(seasonalFactor(h, 30)).toBe(1);
+  });
+
+  it("o mesmo período do ano passado mais caro sobe a previsão, com teto", () => {
+    const h = flat(400);
+    for (let i = 400 - 365; i < 400 - 365 + 30; i++) h[i] = 20000n; // dezembro passado custou o dobro
+    const f = seasonalFactor(h, 30)!;
+    expect(f).toBe(1.5);
+    const input = { today: "2026-12-06", liquidBalance: 0n, reserve: 0n, scheduled: [], variableHistory: h, horizonDays: 30 };
+    expect(project(input, "realistic").variableTotal).toBe(450000n);
+  });
+
+  it("confere a previsão em datas passadas", () => {
+    const c = backtestVariable(flat(120), 30)!;
+    expect(c.samples).toBeGreaterThanOrEqual(4);
+    expect(c.inBand).toBe(c.samples);
+    expect(c.low).toBeCloseTo(1);
+    expect(c.high).toBeCloseTo(1);
+    expect(backtestVariable(flat(40), 30)).toBeNull();
+  });
+});

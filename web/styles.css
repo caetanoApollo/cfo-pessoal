@@ -1076,3 +1076,10 @@ html, body { overscroll-behavior-y: none; }
   .cols.many .col-val { font-size: 11px; letter-spacing: 0; }
   .cols-key .v-unit { display: inline; flex-basis: 100%; }
 }
+.inv-cost { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inv-cost input { flex: 1; min-width: 160px; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
+
+/* Fora do banco e A receber */
+.manual-val, .recv-acts { display: inline-flex; align-items: baseline; gap: var(--s3); }
+.manual-list li.manual-edit { display: block; }
+.manual-list + .goal-form { margin-top: var(--s3); }

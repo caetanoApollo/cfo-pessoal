@@ -24,6 +24,8 @@ export interface Investment {
   gross: Cents | null;
   /** Quanto foi aplicado. */
   invested: Cents | null;
+  /** true quando "invested" foi informado por você na tela (o banco não informa ou informa errado). */
+  investedManual?: boolean;
   /** Lucro informado pela instituição; null quando ela não informa (Open Finance não informa). */
   profit: Cents | null;
   /** Disponível para resgate agora. */
