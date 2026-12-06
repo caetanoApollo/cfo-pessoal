@@ -589,7 +589,7 @@ button:active:not(:disabled):not(.tx-row) { transform: scale(0.98); }
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.acc, .icon-btn, .chips button, .mtop { position: relative; }
+.acc, .icon-btn, .chips button { position: relative; }
 .card, .rail, .acc, .chips button { border-color: transparent; }
 
 /* Barra lateral solta da borda, como os painéis flutuantes do iPadOS. */
@@ -701,7 +701,11 @@ button.col:hover .col-bar { filter: brightness(1.06); }
 }
 .scene { contain: strict; }
 .scene i { filter: blur(28px); }
-.day-head { background: var(--glass-strong); }
+.day-head { background: light-dark(rgb(250 250 252), rgb(22 22 29)); }
+@media (max-width: 639px) {
+  .day-head { top: calc(var(--mtop-h) + env(safe-area-inset-top, 0px)); }
+  .mtop { background: light-dark(rgb(246 246 249), rgb(18 18 25)); }
+}
 
 /* Vidro da barra lateral: cópia do fundo dentro dela, alinhada com o fundo de verdade. */
 .rail-glass { display: none; }
