@@ -21,3 +21,16 @@ describe("transporte de centavos", () => {
     expect(fromWire<typeof v>(toWire(v))).toEqual(v);
   });
 });
+
+describe("hora dos dados no topo", async () => {
+  const { syncLabel } = await import("../web/format.js");
+  it("converte o instante em UTC para o horário de Brasília", () => {
+    expect(syncLabel("2026-12-06T14:09:00.000Z")).toBe("6 dez às 11:09");
+    // Perto da meia-noite muda o dia.
+    expect(syncLabel("2026-12-07T01:30:00Z")).toBe("6 dez às 22:30");
+    expect(syncLabel("2026-12-06T14:09:00-03:00")).toBe("6 dez às 14:09");
+  });
+  it("hora já local fica como está", () => {
+    expect(syncLabel("2026-12-06T11:09")).toBe("6 dez às 11:09");
+  });
+});

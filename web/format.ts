@@ -1,5 +1,5 @@
 import { abs, formatBRL, type Cents } from "../src/domain/money";
-import { parseDate, type ISODate } from "../src/domain/dates";
+import { parseDate, toLocalDate, type ISODate } from "../src/domain/dates";
 import type { TxKind } from "../src/domain/types";
 
 export const brl = formatBRL;
@@ -23,7 +23,18 @@ export const weekday = (d: ISODate) => WEEKDAYS[parseDate(d).getUTCDay()]!;
 export const dayMonth = (d: ISODate) => `${parseDate(d).getUTCDate()} ${monthShort(d)}`;
 export const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 
-export function syncLabel(iso: string): string {
+/**
+ * "6 dez às 11:09" no horário de Brasília. O instante vem do banco em UTC ("...T14:09:00Z"): cortar a
+ * string mostraria a hora de Londres. Sem fuso no texto, já é hora local e só é formatado.
+ */
+export function syncLabel(iso: string, timeZone = "America/Sao_Paulo"): string {
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso)) {
+    const dt = new Date(iso);
+    if (!Number.isNaN(dt.getTime())) {
+      const time = new Intl.DateTimeFormat("pt-BR", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(dt);
+      return `${dayMonth(toLocalDate(dt, timeZone))} às ${time}`;
+    }
+  }
   const [date, time] = iso.split("T");
   return `${dayMonth(date!)} às ${time!.slice(0, 5)}`;
 }
