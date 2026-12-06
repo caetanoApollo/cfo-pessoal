@@ -49,7 +49,7 @@ export async function upsertAccount(
   await db.query(
     `INSERT INTO account (id, connection_id, type, name, external_id, credit_close_date, credit_due_date, credit_limit_cents)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-     ON CONFLICT (id) DO UPDATE SET type = EXCLUDED.type, name = EXCLUDED.name,
+     ON CONFLICT (id) DO UPDATE SET connection_id = EXCLUDED.connection_id, type = EXCLUDED.type, name = EXCLUDED.name,
        credit_close_date = EXCLUDED.credit_close_date, credit_due_date = EXCLUDED.credit_due_date,
        credit_limit_cents = EXCLUDED.credit_limit_cents`,
     [a.id, a.connectionId, a.type, a.name, a.externalId, a.creditCloseDate ?? null, a.creditDueDate ?? null, a.creditLimit?.toString() ?? null],

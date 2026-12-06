@@ -30,7 +30,7 @@ const minDate = (a: ISODate, b: ISODate) => (a < b ? a : b);
 export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<LedgerData> {
   const today = toLocalDate(now);
   const warnings: string[] = [];
-  const [accounts, rawTxs, bills, balances, connections, sourceCats] = await Promise.all([
+  const [allAccounts, rawTxs, bills, balances, allConnections, sourceCats] = await Promise.all([
     repo.loadAccounts(db),
     repo.loadTxs(db),
     repo.loadBills(db),
@@ -38,6 +38,17 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
     repo.loadConnections(db),
     repo.loadSourceCategories(db),
   ]);
+  // Banco reconectado no MeuPluggy vira um item novo; o antigo para de ser lido. A conta sintética de
+  // investimentos é por item, então a antiga ficaria somando o saldo velho ao patrimônio.
+  const old = supersededConnections(allConnections);
+  const connections = allConnections.filter((c) => !old.has(c.id));
+  // Contas da conexão antiga que o item novo continua lendo passam para a conexão nova.
+  const successor = new Map(
+    allConnections.filter((c) => old.has(c.id)).map((c) => [c.id, connections.find((n) => n.institutionName === c.institutionName)?.id ?? c.id]),
+  );
+  const accounts = allAccounts
+    .filter((a) => !(a.id.startsWith("inv:") && old.has(a.connectionId ?? "")))
+    .map((a) => (a.connectionId && successor.has(a.connectionId) ? { ...a, connectionId: successor.get(a.connectionId)! } : a));
   const categoryRules = (await repo.getSetting<CategoryRule[]>(db, SETTING_CATEGORY_RULES)) ?? [];
   const categoryTx = (await repo.getSetting<Record<string, string>>(db, SETTING_CATEGORY_TX)) ?? {};
   const txs = assignCategories(rawTxs, sourceCats, categoryRules, categoryTx);
@@ -127,4 +138,18 @@ export async function loadLedgerData(db: Db, now: Date = new Date()): Promise<Le
     })),
     warnings,
   };
+}
+
+/**
+ * Conexões que outra da mesma instituição substituiu: a outra foi lida depois e esta não foi lida
+ * desde então (mais de 1 dia antes). Duas conexões do mesmo banco lidas juntas continuam valendo.
+ */
+export function supersededConnections(cs: { id: string; institutionName: string; lastSyncAt: string | null }[]): Set<string> {
+  const DAY = 86_400_000;
+  const newest = new Map<string, number>();
+  for (const c of cs) {
+    const t = c.lastSyncAt ? Date.parse(c.lastSyncAt) : 0;
+    newest.set(c.institutionName, Math.max(newest.get(c.institutionName) ?? 0, t));
+  }
+  return new Set(cs.filter((c) => (newest.get(c.institutionName) ?? 0) - (c.lastSyncAt ? Date.parse(c.lastSyncAt) : 0) > DAY).map((c) => c.id));
 }
