@@ -7,3 +7,7 @@ dist-web
 /data/
 decisoes*.json
 /backups/
+
+# backup do banco local sem criptografia (npm run vault -- backup)
+*.json.gz
+cfo-backup*

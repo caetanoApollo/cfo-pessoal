@@ -381,7 +381,7 @@ function Ready({
           </button>
         )}
       </div>
-      {panel && <VaultPanel onClose={() => setPanel(false)} />}
+      {panel && <VaultPanel onClose={() => setPanel(false)} onImported={reload} />}
     </div>
   );
 }

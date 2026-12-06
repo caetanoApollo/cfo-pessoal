@@ -263,3 +263,29 @@ export async function syncNow(onWait?: () => void): Promise<"updated" | "unchang
 }
 
 export const isOpen = () => !!state;
+
+/**
+ * Substitui o cofre pelo backup do banco local (npm run vault -- backup). Serve para trazer ajustes
+ * que só existem no computador: salário, recorrências confirmadas, tipos, nomes, reserva.
+ * O arquivo é JSON compactado com gzip, sem criptografia; aqui ele é criptografado com a chave do cofre.
+ */
+export async function importBackup(file: Blob): Promise<{ txs: number }> {
+  if (!state) throw new Error("Cofre fechado.");
+  if (!token) throw new Error("Para gravar o backup, adicione o token do GitHub primeiro.");
+  let dump: Dump;
+  try {
+    const raw = new Uint8Array(await file.arrayBuffer());
+    const gz = raw[0] === 0x1f && raw[1] === 0x8b;
+    const text = gz ? await new Response(new Blob([raw as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"))).text() : new TextDecoder().decode(raw);
+    dump = JSON.parse(text) as Dump;
+  } catch {
+    throw new Error("Esse arquivo não é um backup do CFO pessoal.");
+  }
+  if (dump?.v !== 1 || typeof dump.tables !== "object" || !Array.isArray(dump.tables.ledger_transaction)) throw new Error("Esse arquivo não é um backup do CFO pessoal.");
+  const txs = dump.tables.ledger_transaction.length;
+  await apply(async (db) => {
+    await restoreDb(db, tables, dump);
+    return null;
+  });
+  return { txs };
+}

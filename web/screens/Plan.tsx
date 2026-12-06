@@ -67,7 +67,7 @@ export function Plan({ d, live, reload }: { d: Dashboard; live: boolean; reload:
             <thead>
               <tr>
                 <th>Cenário</th>
-                <th className="r">Gasto variável</th>
+                <th className="r wide-only">Gasto variável</th>
                 <th className="r">Menor saldo</th>
                 <th className="r">Saldo final</th>
               </tr>
@@ -78,11 +78,11 @@ export function Plan({ d, live, reload }: { d: Dashboard; live: boolean; reload:
                   <td>
                     {SC_LABEL[k]} <span className="muted">P{Math.round(SCENARIO_PERCENTILE[k] * 100)}</span>
                   </td>
-                  <td className="r">
+                  <td className="r wide-only">
                     <M v={s[k].variableTotal} />
                   </td>
                   <td className="r">
-                    <M v={s[k].lowest.balance} /> <span className="muted nw">{dayMonth(s[k].lowest.date)}</span>
+                    <M v={s[k].lowest.balance} /> <small className="muted nw">{dayMonth(s[k].lowest.date)}</small>
                   </td>
                   <td className="r">
                     <M v={s[k].days.at(-1)!.balance} />

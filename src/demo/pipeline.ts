@@ -5,7 +5,8 @@
 import { shortAccountName } from "../ledger/describe.js";
 import { guessCategory } from "../ledger/categories.js";
 import { dailyAllowance, variableSpentOn, type DailyAllowance } from "../engines/daily.js";
-import { abs, type Cents } from "../domain/money.js";
+import { abs, formatBRL, type Cents } from "../domain/money.js";
+import { displayName } from "../ledger/names.js";
 import { addDays, eachDay, monthOf, type ISODate } from "../domain/dates.js";
 import type { Tx } from "../domain/types.js";
 import { reconcile, type Ambiguity } from "../ledger/reconcile.js";
@@ -182,13 +183,32 @@ export function buildDashboard(data: LedgerData): Dashboard {
     .slice(0, 8);
 
   const pending: Dashboard["pending"] = [];
-  r.ambiguities.forEach((a, i) =>
+  // Par ambíguo: diz o valor, o dia e de que conta saiu ou entrou cada lançamento.
+  const accName = (id: string) =>
+    shortAccountName(
+      data.accounts.find((a) => a.id === id)!,
+      data.institutions.find((i) => i.accountIds.includes(id)),
+      data.accounts,
+    );
+  const byIdAll = new Map(txs.map((t) => [t.id, t]));
+  const ambs = r.ambiguities
+    .map((a) => a.txIds.map((id) => byIdAll.get(id)).filter((t): t is Tx => !!t))
+    .filter((list) => list.length > 0)
+    .sort((a, b) => b[0]!.date.localeCompare(a[0]!.date));
+  ambs.forEach((list, i) => {
+    const first = list[0]!;
+    const [, mm, dd] = first.date.split("-");
+    const out = list.filter((t) => t.amount < 0n).map((t) => `${displayName(t, data.names, data.cnpjNames)} (${accName(t.accountId)})`);
+    const inn = list.filter((t) => t.amount > 0n).map((t) => accName(t.accountId));
     pending.push({
       id: `amb${i}`,
-      title: "PIX sem par definido",
-      detail: `${a.txIds.length} lançamentos de mesmo valor no mesmo dia. Qual saída foi para a sua outra conta?`,
-    }),
-  );
+      title: `${formatBRL(abs(first.amount))} em ${Number(dd)}/${mm}: qual Pix foi para você mesmo?`,
+      detail:
+        `${out.length > 1 ? `Saídas: ${out.join(", ")}` : `Saída: ${out.join("")}`}. ` +
+        `${inn.length ? `Entrada em ${[...new Set(inn)].join(", ")}. ` : ""}` +
+        "Marque como Transferência a que foi para a sua outra conta; a outra continua como gasto.",
+    });
+  });
   for (const rec of recurrences) {
     if (rec.kind === "income" && !confirmedRecurrences.has(rec.key)) {
       pending.push({

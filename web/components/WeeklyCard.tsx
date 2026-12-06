@@ -72,21 +72,22 @@ export function WeeklyCard({ d }: { d: Dashboard }) {
         <ul className="kv week-facts">
           {w.top && (
             <li>
-              <span>Maior categoria</span>
               <span>
-                {categoryLabel(w.top.category)} <M v={w.top.total} />
+                Maior categoria
+                <small>{categoryLabel(w.top.category)}</small>
               </span>
+              <M v={w.top.total} />
             </li>
           )}
           {w.biggest && (
             <li>
               <span>
                 Maior compra
-                <small>{dayMonth(w.biggest.date)}</small>
+                <small>
+                  {w.biggest.who} · {dayMonth(w.biggest.date)}
+                </small>
               </span>
-              <span>
-                {w.biggest.who} <M v={w.biggest.value} />
-              </span>
+              <M v={w.biggest.value} />
             </li>
           )}
           <li>

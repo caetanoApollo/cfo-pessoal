@@ -60,7 +60,7 @@ export function Investments({ d, go }: { d: Dashboard; go: (r: "assistente") => 
           </b>{" "}
           em {p.count === 1 ? "1 aplicação" : `${p.count} aplicações`}
           {p.byInstitution.length > 1 ? `, em ${p.byInstitution.length} instituições` : p.byInstitution[0] ? `, no ${p.byInstitution[0].name}` : ""}.
-          {p.asOf && ` Valores informados pelo banco em ${fmtDate(p.asOf)}.`}
+          {p.asOf && (p.asOf > d.data.today ? " Valores do banco atualizados até hoje." : ` Valores informados pelo banco em ${fmtDate(p.asOf)}.`)}
         </p>
       </header>
 
@@ -318,8 +318,12 @@ function Holding({ i, total, open, toggle }: { i: Investment; total: bigint; ope
           </div>
           {i.date && (
             <div>
-              <dt>Valor de</dt>
-              <dd>{fmtDate(i.date)}</dd>
+              <dt>Data da cota</dt>
+              <dd>
+                {fmtDate(i.date)}
+                {/* Alguns bancos mandam a cota do próximo dia útil: o valor é o mesmo, a data vem adiantada. */}
+                {i.date > new Date().toLocaleDateString("sv-SE") && <small className="muted"> informada adiantada pelo banco</small>}
+              </dd>
             </div>
           )}
           <div>

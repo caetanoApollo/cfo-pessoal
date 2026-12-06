@@ -63,11 +63,34 @@ export function Worth({ d }: { d: Dashboard }) {
       </div>
       <article className="card">
         <h2>Mês a mês</h2>
-        <p className="support">
+        <p className="support wide-only">
           Começou com e Terminou com são o dinheiro em conta corrente e poupança. A sobra é o resultado do mês e mexe nesse saldo, não começa do zero. A poupança do mês
           em curso só aparece quando ele fecha.
         </p>
-        <div className="scroll">
+        <p className="support narrow-only">
+          À direita, quanto havia em conta corrente e poupança no fim de cada mês. A sobra é o resultado do mês; a poupança do mês em curso só aparece quando ele fecha.
+        </p>
+        <ul className="kv month-rows narrow-only">
+          {[...d.months].reverse().map((m, i) => {
+            const c = monthCash(cashIds, d.data.opening, d.data.openingDate, d.txs, m.month, d.data.today);
+            return (
+              <li key={m.month}>
+                <span>
+                  {monthLabel(m.month)}
+                  {i === 0 && <span className="muted"> parcial</span>}
+                  <small>
+                    entrou <M v={m.income} />, saiu <M v={m.spent} />, sobra <M v={m.net} signed />
+                    {i === 0 || m.savingsRate === null ? "" : ` (${(m.savingsRate * 100).toFixed(1).replace(".", ",")}%)`}
+                  </small>
+                </span>
+                <b>
+                  <M v={c.end} />
+                </b>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="scroll wide-only">
           <table className="num">
             <thead>
               <tr>

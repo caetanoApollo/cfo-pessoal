@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { forget, hasToken, savedAt, setToken, unlock, vaultRepo } from "../vault";
+import { forget, hasToken, importBackup, savedAt, setToken, unlock, vaultRepo } from "../vault";
 
 /** Tela de entrada do modo GitHub Pages: a frase-senha abre o arquivo criptografado. */
 export function Unlock({ onOpen }: { onOpen: () => void }) {
@@ -54,7 +54,7 @@ export function Unlock({ onOpen }: { onOpen: () => void }) {
 }
 
 /** Painel do cofre: token para gravar edições e pedir sync, e trancar o aparelho. */
-export function VaultPanel({ onClose }: { onClose: () => void }) {
+export function VaultPanel({ onClose, onImported }: { onClose: () => void; onImported: () => Promise<void> }) {
   const [value, setValue] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [has, setHas] = useState(hasToken());
@@ -78,6 +78,38 @@ export function VaultPanel({ onClose }: { onClose: () => void }) {
               and write e Actions: Read and write. Ele fica guardado aqui, criptografado com a chave do cofre.
             </p>
             <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="github_pat_…" aria-label="Token do GitHub" autoComplete="off" />
+          </>
+        )}
+        {has && (
+          <>
+            <h3>Trazer os dados do computador</h3>
+            <p className="support">
+              Substitui o que está aqui pelo banco do seu computador, com salário, recorrências confirmadas, tipos e nomes que você ajustou lá. No computador, rode{" "}
+              <code>npm run vault -- backup cfo-backup.json.gz</code> e escolha o arquivo. Depois apague o arquivo: ele não é criptografado.
+            </p>
+            <label className="btn-quiet file-pick">
+              {busy ? "Gravando…" : "Escolher backup"}
+              <input
+                type="file"
+                accept=".gz,.json,application/gzip,application/json"
+                disabled={busy}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f || !confirm("Substituir os dados do cofre pelo backup? O que foi editado só aqui se perde.")) return;
+                  setBusy(true);
+                  setMsg(null);
+                  try {
+                    const r = await importBackup(f);
+                    await onImported();
+                    setMsg(`Backup gravado: ${r.txs} lançamentos.`);
+                  } catch (err) {
+                    setMsg((err as Error).message);
+                  }
+                  setBusy(false);
+                }}
+              />
+            </label>
           </>
         )}
         {msg && (

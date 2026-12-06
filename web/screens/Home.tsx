@@ -33,6 +33,8 @@ export function Home({ d, go }: { d: Dashboard; go: (r: Route, hash?: string) =>
 
   const relief = d.built.input.scheduled.filter((s) => s.certain && s.amount > 0n && s.date > daily.bindingDate).sort((a, b) => a.date.localeCompare(b.date))[0];
   const short = daily.perDay <= 0n;
+  // Gastou mais que o valor do dia: mostra zero e diz quanto passou, em vez de um número negativo.
+  const over = !short && daily.leftToday < 0n;
   const gap = daily.perDay - daily.usualPerDay;
   const usualPct = daily.perDay > 0n ? Math.min(100, (Number(daily.usualPerDay) / Number(daily.perDay)) * 100) : 100;
 
@@ -57,8 +59,8 @@ export function Home({ d, go }: { d: Dashboard; go: (r: Route, hash?: string) =>
           <h2 id="today-h" className="label">
             Hoje você pode gastar
           </h2>
-          <p className={`number-xl ${short ? "bad" : "accent"}`}>
-            <M v={short ? 0n : daily.leftToday} animate />
+          <p className={`number-xl ${short || over ? "bad" : "accent"}`}>
+            <M v={short || over ? 0n : daily.leftToday} animate />
           </p>
           <p className="support">
             {short ? (
@@ -89,11 +91,18 @@ export function Home({ d, go }: { d: Dashboard; go: (r: Route, hash?: string) =>
                 .
               </>
             )}
-            {daily.spentToday > 0n && (
+            {over ? (
               <>
                 {" "}
-                Hoje já saíram <M v={daily.spentToday} />.
+                Hoje já saíram <M v={daily.spentToday} />, <M v={-daily.leftToday} /> acima dos <M v={daily.perDay} /> do dia. O excesso sai dos próximos dias.
               </>
+            ) : (
+              daily.spentToday > 0n && (
+                <>
+                  {" "}
+                  Hoje já saíram <M v={daily.spentToday} />.
+                </>
+              )
             )}
           </p>
 

@@ -4,6 +4,8 @@
  *   npm run vault -- sync   ARQUIVO   abre o cofre (ou cria um novo), sincroniza com a Pluggy e grava
  *   npm run vault -- export ARQUIVO   copia o banco local (data/cfo) para um cofre novo
  *   npm run vault -- import ARQUIVO   copia o cofre para o banco local (substitui data/cfo)
+ *   npm run vault -- backup ARQUIVO   copia o banco local para um JSON com gzip, SEM criptografia,
+ *                                     para abrir no app do Pages (Cofre, Trazer os dados do computador)
  *
  * A frase-senha vem de CFO_PASSPHRASE ou é pedida no terminal.
  *
@@ -21,8 +23,8 @@ import { knownItemIds } from "../src/ingest/items.js";
 import { deriveKey, dumpDb, restoreDb, saltOf, seal, unseal, type VaultKey } from "../src/vault/vault.js";
 
 const [cmd, file] = process.argv.slice(2);
-if (!cmd || !file || !["sync", "export", "import"].includes(cmd)) {
-  console.error("Uso: npm run vault -- sync|export|import ARQUIVO");
+if (!cmd || !file || !["sync", "export", "import", "backup"].includes(cmd)) {
+  console.error("Uso: npm run vault -- sync|export|import|backup ARQUIVO");
   process.exit(1);
 }
 
@@ -97,6 +99,14 @@ if (cmd === "sync") {
     console.error(`${failed} banco(s) não foram lidos. Os dados deles ficam como na última leitura.`);
     process.exitCode = 2;
   }
+} else if (cmd === "backup") {
+  if (existsSync(file)) throw new Error(`${file} já existe; apague antes.`);
+  const src = await openDb(loadConfig().dataDir, "");
+  const json = new TextEncoder().encode(JSON.stringify(await dumpDb(src, tables)));
+  await src.close();
+  const gz = new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  await writeFile(file, gz, { mode: 0o600 });
+  console.log(`Backup em ${file}. Ele não é criptografado: depois de abrir no app, apague.`);
 } else if (cmd === "export") {
   const pass = await passphrase(true);
   if (pass.length < MIN) throw new Error(`Use uma frase-senha de pelo menos ${MIN} caracteres (5 palavras aleatórias, por exemplo).`);

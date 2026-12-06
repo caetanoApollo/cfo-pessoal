@@ -65,9 +65,14 @@ Escolha um:
 
   ```bash
   npm run vault -- export cfo.enc      # pede a mesma frase-senha do secret
-  bash deploy/pages/upload.sh cfo.enc
+  bash deploy/pages/upload.sh cfo.enc https://github.com/SEU_USUARIO/NOME_DO_REPOSITORIO
   rm cfo.enc
   ```
+
+  Ou, sem terminal para a frase-senha: `npm run vault -- backup cfo-backup.json.gz`, abra o app,
+  Cofre (com o token do passo 7 já salvo), "Trazer os dados do computador" e escolha o arquivo. O app
+  criptografa com a chave do cofre e grava. O arquivo de backup não é criptografado: apague depois.
+  Vale também para mais tarde, quando você ajustar algo só no app local e quiser igual no Pages.
 
 - **Começar do zero**: Actions, Sync, Run workflow. A primeira execução lê o último ano de todas as
   contas.

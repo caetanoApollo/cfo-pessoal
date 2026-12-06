@@ -48,11 +48,16 @@ export function Bills({ d }: { d: Dashboard }) {
                 ))}
             </ol>
             <p className="cols-key">
-              <i className="sw cur" /> compras e faturas <i className="sw inst" /> parcelas já marcadas
+              <span>
+                <i className="sw cur" /> compras e faturas
+              </span>
+              <span>
+                <i className="sw inst" /> parcelas já marcadas
+              </span>
               {t.average !== null && (
-                <>
+                <span>
                   <i className="sw avg" /> média <b>{<M v={t.average} />}</b>
-                </>
+                </span>
               )}
             </p>
             {inst.length > 0 && (

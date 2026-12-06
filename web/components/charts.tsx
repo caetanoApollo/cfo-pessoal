@@ -44,7 +44,8 @@ function niceStep(max: number) {
   const k = raw / pow;
   return (k <= 1 ? 1 : k <= 2 ? 2 : k <= 2.5 ? 2.5 : k <= 5 ? 5 : 10) * pow;
 }
-const axisLabel = (t: number) => (t === 0 ? "0" : t >= 1000 ? `${(t / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : String(t));
+const axisLabel = (t: number) =>
+  t === 0 ? "0" : Math.abs(t) >= 1000 ? `${(t / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : t.toLocaleString("pt-BR");
 
 /** Índice do ponto mais perto do ponteiro, no eixo x. */
 function useHover(count: number, x0: number, x1: number) {
@@ -168,16 +169,20 @@ export function ProjectionChart({ scenarios, reserve }: { scenarios: Record<"con
   const real = scenarios.realistic.days;
   const opt = scenarios.optimistic.days;
   const L = hidden ? 8 : 52, R = 12, T = 12, B = 28;
-  const top = Math.max(...opt.map((d) => n(d.balance)), ...real.map((d) => n(d.balance)), n(reserve));
-  const step = niceStep(top);
-  const maxV = Math.ceil((top * 1.04) / step) * step;
+  const top = Math.max(...opt.map((d) => n(d.balance)), ...real.map((d) => n(d.balance)), n(reserve), 0);
+  // O saldo pode ficar negativo (cheque especial): o eixo desce abaixo de zero em vez de cortar a linha.
+  const bottom = Math.min(...cons.map((d) => n(d.balance)), ...real.map((d) => n(d.balance)), 0);
+  const step = niceStep(Math.max(top - bottom, 1));
+  const maxV = Math.ceil((top + (top - bottom) * 0.04) / step) * step;
+  const minV = bottom < 0 ? Math.floor((bottom - (top - bottom) * 0.04) / step) * step : 0;
   const x = scale(0, real.length - 1, L, w - R);
-  const y = scale(0, maxV, h - B, T);
+  const y = scale(minV, maxV, h - B, T);
+  const y0 = y(0);
   const optPts = opt.map((d, i) => [x(i), y(n(d.balance))] as [number, number]);
   const consPts = cons.map((d, i) => [x(i), y(n(d.balance))] as [number, number]);
   const band = path([...optPts, ...consPts.reverse()]) + "Z";
   const realPts = real.map((d, i) => [x(i), y(n(d.balance))] as [number, number]);
-  const ticks = Array.from({ length: Math.floor(maxV / step) + 1 }, (_, i) => i * step);
+  const ticks = Array.from({ length: Math.round((maxV - minV) / step) + 1 }, (_, i) => minV + i * step);
   const monthStarts = real.map((d, i) => [d.date, i] as const).filter(([d]) => d.endsWith("-01"));
   const yr = y(n(reserve));
   const hover = useHover(real.length, L, w - R);
@@ -202,14 +207,15 @@ export function ProjectionChart({ scenarios, reserve }: { scenarios: Record<"con
               )}
             </g>
           ))}
+          {minV < 0 && <rect x={L} y={y0} width={Math.max(0, w - R - L)} height={Math.max(0, h - B - y0)} className="neg-zone" />}
           <path d={band} className="sc-band" />
-          <path d={`${path(realPts)}L${x(real.length - 1)},${h - B}L${x(0)},${h - B}Z`} fill={`url(#${gid}g)`} opacity={0.6} />
+          <path d={`${path(realPts)}L${x(real.length - 1)},${y0}L${x(0)},${y0}Z`} fill={`url(#${gid}g)`} opacity={0.6} />
           <path d={path(realPts)} className="real" />
           <line x1={L} x2={w - R} y1={yr} y2={yr} className="reserve" />
           <text x={w - R} y={yr - 6} textAnchor="end" className="tick bad-ink">
             reserva mínima
           </text>
-          {monthStarts.map(([d, i]) => (
+          {everyOther(monthStarts, w - L - R).map(([d, i]) => (
             <text key={d} x={x(i)} y={h - 8} textAnchor="middle" className="tick">
               {monthShort(d)}
             </text>
@@ -296,7 +302,7 @@ export function WorthChart({
           ))}
           <path d={`${line}L${x(lastI)},${h - B}L${x(0)},${h - B}Z`} fill={`url(#${gid}g)`} />
           <path d={line} className="real" />
-          {monthStarts.map(([d, i]) => (
+          {everyOther(monthStarts, w - L - R).map(([d, i]) => (
             <text key={d} x={x(i)} y={h - 8} textAnchor="middle" className="tick">
               {monthShort(d)}
             </text>
@@ -321,4 +327,10 @@ export function WorthChart({
       <span className="sr-only">{hidden ? "" : `Hoje: ${compact(last.net)}`}</span>
     </div>
   );
+}
+
+/** Rótulos de mês espaçados: num gráfico estreito (celular), pula meses para não encostarem. */
+function everyOther<T>(list: readonly T[], width: number, minGap = 34): T[] {
+  const k = Math.max(1, Math.ceil((list.length * minGap) / Math.max(width, 1)));
+  return list.filter((_, i) => i % k === 0);
 }
