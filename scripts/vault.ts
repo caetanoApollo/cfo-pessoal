@@ -75,7 +75,11 @@ if (cmd === "sync") {
   const cfg = loadConfig();
   if (cfg.missing.length) throw new Error(`Faltam variáveis: ${cfg.missing.join(", ")}.`);
   const pass = await passphrase(false);
-  if (pass.length < MIN) throw new Error(`A frase-senha precisa de pelo menos ${MIN} caracteres.`);
+  if (pass.length < MIN) {
+    // Frase recusada vai ter de ser trocada, então dizer o tamanho dela não enfraquece a nova.
+    const words = pass.trim().split(/\s+/).filter(Boolean).length;
+    throw new Error(`A frase-senha que chegou tem ${pass.length} caracteres e ${words} palavra(s); o mínimo é ${MIN} caracteres.`);
+  }
   const { db, key, fresh } = await openVault(pass);
   const itemIds = await knownItemIds(db, cfg.itemIds);
   if (!itemIds.length) throw new Error("Nenhum item do MeuPluggy: defina PLUGGY_ITEM_IDS nos secrets do repositório.");
