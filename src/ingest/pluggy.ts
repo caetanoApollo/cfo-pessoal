@@ -209,13 +209,13 @@ export class PluggyClient {
   }
 
   /** Chamada autenticada com nova autenticação em 401 e novas tentativas com espera crescente em 429 e 5xx. */
-  private async send<T>(method: "GET" | "POST", path: string, query: Record<string, string | number | undefined>, body?: unknown): Promise<T> {
+  private async send<T>(method: "GET" | "POST" | "PATCH", path: string, query: Record<string, string | number | undefined>, body?: unknown): Promise<T> {
     const url = new URL(`${this.baseUrl}/${path.replace(/^\//, "")}`);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
     return this.request<T>(method, url, body);
   }
 
-  private async request<T>(method: "GET" | "POST", url: URL, body?: unknown): Promise<T> {
+  private async request<T>(method: "GET" | "POST" | "PATCH", url: URL, body?: unknown): Promise<T> {
     let reauthed = false;
     for (let attempt = 0; ; attempt++) {
       const headers: Record<string, string> = { "X-API-KEY": await this.auth() };
@@ -227,7 +227,8 @@ export class PluggyClient {
         await this.auth(true);
         continue;
       }
-      if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
+      // 429 num PATCH é o limite de 1 atualização por hora: esperar segundos não adianta.
+      if (((res.status === 429 && method !== "PATCH") || res.status >= 500) && attempt < this.maxRetries) {
         await this.sleep(500 * 2 ** attempt);
         continue;
       }
@@ -261,6 +262,13 @@ export class PluggyClient {
 
   item(itemId: string) {
     return this.get<PluggyItem>(`items/${encodeURIComponent(itemId)}`);
+  }
+  /**
+   * Pede à Pluggy para ler o banco de novo agora (PATCH /items/{id}). A leitura termina depois, de
+   * forma assíncrona; o item fica UPDATING até lá. Para client IDs novos o limite é 1 por hora.
+   */
+  updateItem(itemId: string) {
+    return this.send<PluggyItem>("PATCH", `items/${encodeURIComponent(itemId)}`, {}, {});
   }
   async accounts(itemId: string) {
     return (await this.get<PluggyPage<PluggyAccount>>("accounts", { itemId })).results;

@@ -20,7 +20,11 @@ import { PluggyClient } from "../src/ingest/pluggy.js";
 import { runSync } from "../src/ingest/job.js";
 import { resolveCnpjNames } from "../src/ingest/cnpj.js";
 import { knownItemIds } from "../src/ingest/items.js";
+import { refreshItems } from "../src/ingest/refresh.js";
 import { pushSubject, sendPushes } from "../src/notify/send.js";
+import { widgetSummary } from "../src/widget/summary.js";
+import { loadLedgerData } from "../src/data/load.js";
+import { buildDashboard } from "../src/demo/pipeline.js";
 import { deriveKey, dumpDb, restoreDb, saltOf, seal, unseal, type VaultKey } from "../src/vault/vault.js";
 
 const [cmd, file] = process.argv.slice(2);
@@ -87,7 +91,17 @@ if (cmd === "sync") {
   const itemIds = await knownItemIds(db, cfg.itemIds);
   if (!itemIds.length) throw new Error("Nenhum item do MeuPluggy: defina PLUGGY_ITEM_IDS nos secrets do repositório.");
   if (fresh) console.log("Cofre novo: lendo o último ano de todas as contas.");
-  const r = await runSync({ db, client: new PluggyClient(cfg.clientId, cfg.clientSecret), itemIds, includePending: cfg.includePending, full: fresh });
+  const client = new PluggyClient(cfg.clientId, cfg.clientSecret);
+  if (!fresh && process.env.PLUGGY_REFRESH !== "0") {
+    try {
+      const u = await refreshItems(db, client, itemIds);
+      const codes = Object.entries(u.codes).map(([k, v]) => `${v} ${k}`).join(", ");
+      console.log(`Atualização pedida à Pluggy: ${u.asked} banco(s)${codes ? ` (${codes})` : ""}, ${u.skipped} pulado(s), ${u.finished} terminado(s), ${u.stillUpdating} ainda lendo.`);
+    } catch (e) {
+      console.error(`Pedido de atualização à Pluggy falhou (${(e as Error).name}).`);
+    }
+  }
+  const r = await runSync({ db, client, itemIds, includePending: cfg.includePending, full: fresh });
   const failed = r.items.filter((i) => !i.ok).length;
   console.log(`Bancos lidos: ${r.items.length - failed} de ${r.items.length}. Lançamentos: ${r.inserted} novos, ${r.updated} atualizados, ${r.markedRemoved} removidos na origem.`);
   if (process.env.CNPJ_LOOKUP !== "0") {
@@ -103,6 +117,16 @@ if (cmd === "sync") {
     } catch (e) {
       // Aviso que falhou não pode impedir de gravar o cofre. Só o tipo do erro: o log é público.
       console.error(`Notificações não enviadas (${(e as Error).name}).`);
+    }
+  }
+  // Resumo sem criptografia para o widget do iPhone (src/widget/summary.ts diz o que vai nele).
+  if (process.env.SUMMARY_FILE) {
+    try {
+      const d = buildDashboard(await loadLedgerData(db));
+      await writeFile(process.env.SUMMARY_FILE, JSON.stringify(widgetSummary(d)));
+      console.log("Resumo do widget pronto.");
+    } catch (e) {
+      console.error(`Resumo do widget não gerado (${(e as Error).name}).`);
     }
   }
   await save(db, key);

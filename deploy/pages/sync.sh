@@ -15,6 +15,9 @@ set -euo pipefail
 BRANCH=cfo-data
 FILE="$RUNNER_TEMP/cfo.enc"
 KEEP_DAYS=30
+# Resumo sem criptografia para o widget do iPhone (o que vai nele: src/widget/summary.ts).
+export SUMMARY_FILE="$RUNNER_TEMP/resumo.json"
+SUMMARY_BRANCH=cfo-resumo
 git config user.name "cfo-sync"
 git config user.email "cfo-sync@users.noreply.github.com"
 
@@ -34,6 +37,21 @@ OLDEST=$(TZ=America/Sao_Paulo date -d "$TODAY -$KEEP_DAYS days" +%F)
 
 # Árvore nova: cfo.enc + history/, com a versão de hoje se ainda não houver, e sem as de mais de
 # KEEP_DAYS dias. $1 = commit lido (ou vazio).
+# Publica o resumo do widget num branch público deste repositório (sempre origin, mesmo com o cofre
+# em outro repositório): um commit só, com resumo.json. Falha aqui não derruba o sync.
+push_summary() {
+  [ -s "$SUMMARY_FILE" ] || return 0
+  local blob tree commit
+  blob=$(git hash-object -w "$SUMMARY_FILE") || return 0
+  tree=$(printf '100644 blob %s\tresumo.json\n' "$blob" | git mktree) || return 0
+  commit=$(git commit-tree "$tree" -m "Resumo $(date -u +%Y-%m-%dT%H:%MZ)") || return 0
+  if git push --quiet --force origin "$commit:refs/heads/$SUMMARY_BRANCH"; then
+    echo "Resumo do widget publicado."
+  else
+    echo "Resumo do widget não publicado."
+  fi
+}
+
 build_tree() {
   local base="$1" blob entries htree
   blob=$(git hash-object -w "$FILE")
@@ -51,7 +69,7 @@ build_tree() {
 }
 
 for attempt in 1 2 3; do
-  rm -f "$FILE"
+  rm -f "$FILE" "$SUMMARY_FILE"
   lease=""
   base=""
   if git fetch --quiet --depth=1 "$REMOTE" "$BRANCH" 2>/dev/null; then
@@ -73,6 +91,7 @@ for attempt in 1 2 3; do
   commit=$(git commit-tree "$tree" -m "Sync $(date -u +%Y-%m-%dT%H:%MZ)")
   if git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "$REMOTE" "$commit:refs/heads/$BRANCH"; then
     echo "Cofre gravado. Versões guardadas: $(git ls-tree "$tree:history" | wc -l)."
+    push_summary || true
     exit "$status"
   fi
   echo "O branch mudou durante o sync (edição pelo app). Tentando de novo ($attempt)."

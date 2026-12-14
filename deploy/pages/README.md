@@ -143,6 +143,21 @@ dias. No app, Cofre, Versões anteriores, Restaurar: antes de restaurar, a vers�
 como `AAAA-MM-DD-antes-de-restaurar-HHMM.enc`, para a restauração também poder ser desfeita.
 Restaurar precisa do token.
 
+## 11. Resumo para o widget do iPhone
+
+A cada sync, depois de gravar o cofre, o workflow publica `resumo.json` no branch `cfo-resumo`
+deste repositório, sem criptografia, num commit só (sem histórico). É isso que o widget lê:
+
+```
+https://raw.githubusercontent.com/DONO/REPO/cfo-resumo/resumo.json
+```
+
+O que vai nele está em `src/widget/summary.ts`: quanto pode gastar hoje, gasto do mês e do mês
+passado até o mesmo dia, limites, a próxima conta (nomeada só pelo tipo), os últimos 7 dias, as 4
+maiores categorias e quantos itens a revisão da semana tem. Saldo, investimentos, patrimônio,
+renda e nomes de pessoas ou lojas nunca entram. Quem souber o endereço consegue ler o arquivo.
+Para parar de publicar, apague o branch `cfo-resumo` e tire `SUMMARY_FILE` de `sync.sh`.
+
 ## Como as gravações não se atropelam
 
 O branch `cfo-data` guarda um único commit com o `cfo.enc` e a pasta `history/`. O navegador só grava se o arquivo ainda

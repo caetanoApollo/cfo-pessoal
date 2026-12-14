@@ -76,6 +76,26 @@ describe("deploy/pages/sync.sh", () => {
     expect(git(s.pub, "show", "cfo-data:cfo.enc")).toBe(before);
   });
 
+  it("publica o resumo do widget no branch cfo-resumo do repositório público", () => {
+    const s = setup();
+    const fake = join(s.root, "fake-resumo.sh");
+    writeFileSync(fake, '#!/usr/bin/env bash\necho "v" >> "$1"\necho \'{"v":1}\' > "$SUMMARY_FILE"\n');
+    chmodSync(fake, 0o755);
+    s.run({ SYNC_CMD: fake, CFO_DATA_REPO: "dono/dados", CFO_DATA_TOKEN: "x", SYNC_DATA_REMOTE: s.data });
+    expect(git(s.pub, "ls-tree", "-r", "--name-only", "cfo-resumo")).toBe("resumo.json");
+    expect(git(s.pub, "show", "cfo-resumo:resumo.json")).toBe('{"v":1}');
+    s.run({ SYNC_CMD: fake, CFO_DATA_REPO: "dono/dados", CFO_DATA_TOKEN: "x", SYNC_DATA_REMOTE: s.data });
+    expect(git(s.pub, "rev-list", "--count", "cfo-resumo")).toBe("1");
+    // O cofre não vai para o branch do resumo.
+    expect(git(s.data, "ls-tree", "-r", "--name-only", "cfo-data")).toContain("cfo.enc");
+  });
+
+  it("sem resumo, não cria o branch cfo-resumo", () => {
+    const s = setup();
+    s.run();
+    expect(() => git(s.pub, "rev-parse", "--verify", "-q", "cfo-resumo")).toThrow();
+  });
+
   it("recusa repositório de dados sem token", () => {
     const s = setup();
     expect(() => s.run({ CFO_DATA_REPO: "dono/dados" })).toThrow();
